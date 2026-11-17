@@ -24,6 +24,7 @@ test("las mutaciones de workspace exigen sesión y aíslan los recursos por usua
   assert.match(route, /Pack quantity exceeds inventory/);
   assert.match(route, /Consumption exceeds available quantity/);
   assert.match(route, /action === "updatePurchase"/);
+  assert.match(route, /action === "deletePurchase"/);
   assert.match(route, /action === "addShoppingItem"/);
   assert.match(route, /Purchase exceeds shopping list quantity/);
   assert.match(route, /db\.\$transaction/);
@@ -56,4 +57,13 @@ test("el cron de correo permanece separado de la API de workspace", async () => 
   const workspace = await read("src/app/api/workspace/route.ts");
   assert.doesNotMatch(workspace, /Resend/);
   assert.doesNotMatch(workspace, /RESEND_API_KEY/);
+});
+
+test("el panel ofrece filtros de caducidad y modo oscuro", async () => {
+  const calendar = await read("src/components/calendar-manager.tsx");
+  const shell = await read("src/components/app-shell.tsx");
+  assert.match(calendar, /Caducados/);
+  assert.match(calendar, /Esta semana/);
+  assert.match(calendar, /Caduca hoy/);
+  assert.match(shell, /alertastock-dark-mode/);
 });

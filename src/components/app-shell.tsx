@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   Archive,
   CalendarDays,
@@ -12,10 +12,12 @@ import {
   Leaf,
   LogOut,
   MinusCircle,
+  Moon,
   Package,
   Settings2,
   ShoppingCart,
   Sparkles,
+  Sun,
   Users,
   Wrench,
 } from "lucide-react";
@@ -54,6 +56,18 @@ const planning = [
 export function AppShell({ section }: { section: string }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [darkMode, setDarkMode] = useState(false);
+  useEffect(() => {
+    const enabled = localStorage.getItem("alertastock-dark-mode") === "1";
+    setDarkMode(enabled);
+    document.documentElement.classList.toggle("dark-mode", enabled);
+  }, []);
+  function toggleDarkMode() {
+    const next = !darkMode;
+    setDarkMode(next);
+    localStorage.setItem("alertastock-dark-mode", next ? "1" : "0");
+    document.documentElement.classList.toggle("dark-mode", next);
+  }
   useEffect(() => {
     const migrationKey = "reservaclara-db-migrated-v1";
     const migrationInFlightKey = "reservaclara-db-migration-in-flight-v1";
@@ -161,6 +175,9 @@ export function AppShell({ section }: { section: string }) {
             </div>
           </div>
           <div className="flex items-center gap-3">
+            <button type="button" onClick={toggleDarkMode} aria-label={darkMode ? "Activar modo claro" : "Activar modo oscuro"} title={darkMode ? "Modo claro" : "Modo oscuro"} className="rounded-xl p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900">
+              {darkMode ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
             <span className="hidden text-xs font-semibold text-slate-500 sm:block">
               {section === "Administración" ? "Admin" : "Jose"}
             </span>

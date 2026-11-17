@@ -82,6 +82,10 @@ export function StockManager() {
   const visiblePurchases = purchases.filter((item) =>
     !normalizedQuery || `${item.name} ${item.category ?? ""} ${item.detail ?? ""}`.toLocaleLowerCase("es").includes(normalizedQuery),
   );
+  const firstToConsumeId = useMemo(() => {
+    const active = purchases.filter((item) => item.quantity > 0 && (new Date(`${item.expiresAt}T00:00:00`).getTime() - new Date(new Date().toDateString()).getTime()) >= 0).sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
+    return active[0]?.id ?? null;
+  }, [purchases]);
   function flash(message: string) {
     setNotice(message);
     window.setTimeout(() => setNotice(""), 2600);
@@ -127,6 +131,7 @@ export function StockManager() {
     flash(`${showPurchase.name} añadido al inventario`);
   }
   function consume(item: Purchase) {
+    if (!window.confirm(`¿Consumir 1 ${item.unit} de ${item.name}? Esta acción actualizará el inventario.`)) return;
     const next = purchases.flatMap((candidate) =>
       candidate.id !== item.id
         ? [candidate]
@@ -184,6 +189,7 @@ export function StockManager() {
     flash(`${name} añadido al stock a completar`);
   }
   async function removePlanned(item: Planned) {
+    if (!window.confirm(`¿Eliminar ${item.name} del stock objetivo?`)) return;
     if ((purchasedByName[item.name] ?? 0) > 0) {
       flash("No puedes quitar una línea con inventario comprado");
       return;
@@ -226,6 +232,13 @@ export function StockManager() {
     setPurchases((current) => current.map((item) => item.id === showPurchaseEdit.id ? { ...item, quantity, expiresAt, detail } : item));
     setShowPurchaseEdit(null);
     flash(`${showPurchaseEdit.name} actualizado`);
+  }
+  async function deletePurchase(item: Purchase) {
+    if (!window.confirm(`¿Eliminar el lote de ${item.name}? Se retirará del inventario y de cualquier pack asociado.`)) return;
+    const response = await fetch("/api/workspace", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "deletePurchase", itemId: item.id }) }).catch(() => null);
+    if (response && !response.ok && response.status !== 503) return flash("No se pudo eliminar el lote");
+    setPurchases((current) => current.filter((candidate) => candidate.id !== item.id));
+    flash(`${item.name} eliminado del inventario`);
   }
   async function splitPurchase(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -362,9 +375,10 @@ export function StockManager() {
                     "es-ES",
                   )}
                 </p>
+                {item.id === firstToConsumeId && <p className="mt-2 inline-flex rounded-full bg-amber-100 px-2 py-1 text-[10px] font-bold text-amber-800">Consumir primero</p>}
                 {item.packs?.length ? <p className="mt-1 text-xs font-medium text-blue-700">En pack: {item.packs.map((pack) => `${pack.name}${pack.code ? ` (${pack.code})` : ""}${pack.location ? ` · ${pack.location}` : ""}`).join(" · ")}</p> : <p className="mt-1 text-xs text-slate-400">Sin pack asignado</p>}
               </div>
-              <div className="flex items-center gap-2"><button onClick={() => setShowPurchaseEdit(item)} aria-label={`Editar lote de ${item.name}`} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-800"><Pencil size={15} /></button><button onClick={() => setShowSplit(item)} aria-label={`Dividir lote de ${item.name}`} className="flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:border-blue-300 hover:text-blue-700"><Scissors size={14} />Dividir</button><button onClick={() => consume(item)} className="flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:border-amber-300 hover:text-amber-700"><Minus size={14} />Consumir 1</button></div>
+              <div className="flex flex-wrap items-center justify-end gap-2"><button onClick={() => setShowPurchaseEdit(item)} aria-label={`Editar lote de ${item.name}`} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-800"><Pencil size={15} /></button><button onClick={() => setShowSplit(item)} aria-label={`Dividir lote de ${item.name}`} className="flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:border-blue-300 hover:text-blue-700"><Scissors size={14} />Dividir</button><button onClick={() => consume(item)} className="flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:border-amber-300 hover:text-amber-700"><Minus size={14} />Consumir 1</button><button onClick={() => deletePurchase(item)} aria-label={`Eliminar lote de ${item.name}`} className="rounded-lg p-2 text-slate-300 hover:bg-rose-50 hover:text-rose-600"><Trash2 size={15} /></button></div>
             </div>
           ))}
           {visiblePurchases.length === 0 && (

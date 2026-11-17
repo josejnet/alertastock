@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   Check,
   PackagePlus,
+  Printer,
   Search,
   ShoppingCart,
   X,
@@ -44,6 +45,7 @@ export function ShoppingListManager() {
   const [shoppingItemId, setShoppingItemId] = useState<string | null>(null);
   const [shoppingList, setShoppingList] = useState<ShoppingLine[]>([]);
   const [notice, setNotice] = useState("");
+  const today = new Date().toISOString().slice(0, 10);
   useEffect(() => {
     const saved = localStorage.getItem(stockKey);
     if (saved) {
@@ -237,20 +239,34 @@ export function ShoppingListManager() {
         registro de compra con caducidad → inventario real. Al consumir una
         unidad, vuelve automáticamente a esta lista.
       </div>
-      <section className="mt-6 overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm">
+      <section id="shopping-list-print" className="mt-6 overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm">
         <div className="flex items-center justify-between gap-4 border-b border-amber-100 bg-amber-50 p-5">
           <div>
             <h3 className="font-bold text-slate-900">Mi lista para la próxima compra</h3>
-            <p className="mt-1 text-sm text-slate-600">Solo contiene artículos que todavía tienen stock pendiente.</p>
+            <p className="mt-1 text-sm text-slate-600">Solo contiene artículos que todavía tienen stock pendiente. Se conserva hasta que registres la compra.</p>
           </div>
-          <ShoppingCart className="text-amber-600" size={22} />
+          <button type="button" onClick={() => window.print()} className="no-print print:hidden flex shrink-0 items-center gap-2 rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs font-bold text-amber-800 hover:border-amber-300 hover:bg-amber-100" aria-label="Imprimir lista de compra">
+            <Printer size={16} />
+            <span className="hidden sm:inline">Imprimir lista</span>
+          </button>
+        </div>
+        <div className="print-only print-header">
+          <div>
+            <p className="print-kicker">AlertaStock · preparación</p>
+            <h1>Lista de compra</h1>
+            <p>Alimentos pendientes para completar la reserva del hogar.</p>
+          </div>
+          <div className="print-date">{new Date().toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric" })}</div>
         </div>
         <div className="divide-y divide-slate-100">
           {shoppingList.map((line) => (
-            <div key={line.id} className="flex items-center justify-between gap-4 p-5">
-              <div>
-                <p className="font-semibold text-slate-800">{line.name}</p>
+            <div key={line.id} className="shopping-line flex items-center justify-between gap-4 p-5">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="print-check" aria-hidden="true" />
+                <div>
+                  <p className="font-semibold text-slate-800">{line.name}</p>
                 <p className="mt-1 text-xs text-slate-500">{line.remainingQuantity} {line.unit} por comprar ahora</p>
+                </div>
               </div>
               <div className="flex shrink-0 gap-2">
                 <button onClick={() => openShoppingPurchase(line)} className="rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white">Completar compra</button>
@@ -260,6 +276,7 @@ export function ShoppingListManager() {
           ))}
           {shoppingList.length === 0 && <p className="p-6 text-sm text-slate-500">Todavía no has preparado una lista. Añade desde las líneas pendientes.</p>}
         </div>
+        <div className="print-only print-footer">Marca cada línea al completar la compra · La caducidad se registra después en AlertaStock.</div>
       </section>
       <section className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row">
@@ -362,6 +379,11 @@ export function ShoppingListManager() {
                 required
                 className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 outline-none focus:border-emerald-500"
               />
+              <span className="mt-1 block text-xs font-normal text-slate-400">Unidad: {buying.unit}. La cantidad se descontará del pendiente.</span>
+            </label>
+            <label className="block text-sm font-semibold">
+              Fecha de compra
+              <input name="purchaseDate" type="date" defaultValue={today} required className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 outline-none focus:border-emerald-500" />
             </label>
             <label className="block text-sm font-semibold">
               Detalle opcional

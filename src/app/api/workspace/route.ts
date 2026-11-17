@@ -352,8 +352,9 @@ export async function POST(request: Request) {
       const planned = await db.plannedStock.findFirst({ where: { userId: user.id, id: String(body.plannedStockId), active: true } });
       if (!planned) return NextResponse.json({ error: "Planned stock not found" }, { status: 400 });
       const requestedQuantity = positiveNumber(body.quantity);
+      const purchaseDate = body.purchaseDate ? new Date(`${String(body.purchaseDate)}T00:00:00`) : new Date();
       const expiry = new Date(`${String(body.expiresAt)}T00:00:00`);
-      if (!requestedQuantity || Number.isNaN(expiry.getTime())) return NextResponse.json({ error: "Quantity and expiry date are required" }, { status: 400 });
+      if (!requestedQuantity || Number.isNaN(purchaseDate.getTime()) || Number.isNaN(expiry.getTime())) return NextResponse.json({ error: "Quantity, purchase date and expiry date are required" }, { status: 400 });
       const purchased = await db.item.aggregate({ where: { userId: user.id, name: planned.name, status: "ACTIVE" }, _sum: { quantity: true } });
       const pending = Math.max(decimal(planned.plannedQuantity) - decimal(purchased._sum.quantity), 0);
       if (requestedQuantity > pending) return NextResponse.json({ error: "Purchase exceeds pending stock" }, { status: 400 });
@@ -362,7 +363,7 @@ export async function POST(request: Request) {
         : null;
       if (body.shoppingItemId && (!shoppingItem || requestedQuantity > Math.max(decimal(shoppingItem.desiredQuantity) - decimal(shoppingItem.purchasedQuantity), 0))) return NextResponse.json({ error: "Purchase exceeds shopping list quantity" }, { status: 400 });
       const item = await db.$transaction(async (tx) => {
-        const created = await tx.item.create({ data: { userId: user.id, categoryId: planned.categoryId, name: planned.name, detail: String(body.detail ?? "").trim() || null, quantity: requestedQuantity, unit: planned.unit, caloriesPerUnit: body.caloriesPerUnit ? Number(body.caloriesPerUnit) : null, purchaseDate: new Date(), expiresAt: expiry } });
+        const created = await tx.item.create({ data: { userId: user.id, categoryId: planned.categoryId, name: planned.name, detail: String(body.detail ?? "").trim() || null, quantity: requestedQuantity, unit: planned.unit, caloriesPerUnit: body.caloriesPerUnit ? Number(body.caloriesPerUnit) : null, purchaseDate, expiresAt: expiry } });
         await tx.stockMovement.create({ data: { userId: user.id, plannedStockId: planned.id, itemId: created.id, type: "PURCHASE", quantity: requestedQuantity } });
         if (shoppingItem) {
           const purchasedQuantity = decimal(shoppingItem.purchasedQuantity) + requestedQuantity;
@@ -388,6 +389,14 @@ export async function POST(request: Request) {
       if (quantity > currentQuantity && totalAfterUpdate > decimal(planned.plannedQuantity)) return NextResponse.json({ error: "Quantity exceeds pending stock objective" }, { status: 400 });
       const updated = await db.item.update({ where: { id: item.id }, data: { detail, quantity, expiresAt } });
       return NextResponse.json(serializeItem(updated));
+    }
+    if (action === "deletePurchase") {
+      const itemId = String(body.itemId ?? "");
+      if (!itemId) return NextResponse.json({ error: "Item id is required" }, { status: 400 });
+      const item = await db.item.findFirst({ where: { id: itemId, userId: user.id, status: "ACTIVE" } });
+      if (!item) return NextResponse.json({ error: "Item not found" }, { status: 404 });
+      await db.item.delete({ where: { id: item.id } });
+      return NextResponse.json({ ok: true });
     }
     if (action === "splitPurchase") {
       const itemId = String(body.itemId ?? "");
