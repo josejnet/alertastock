@@ -72,6 +72,16 @@ export function StockManager() {
       }, {}),
     [purchases],
   );
+  const categoryOptions = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...initialCatalog.map((item) => item.category),
+          ...planned.map((item) => item.category),
+        ]),
+      ).sort((a, b) => a.localeCompare(b, "es")),
+    [planned],
+  );
   const pending = (item: Planned) =>
     Math.max(item.plannedQuantity - (purchasedByName[item.name] ?? 0), 0);
   const totalPending = planned.reduce((sum, item) => sum + pending(item), 0);
@@ -226,12 +236,14 @@ export function StockManager() {
     const quantity = Number(form.get("quantity"));
     const expiresAt = String(form.get("expiresAt") ?? "");
     const detail = String(form.get("detail") ?? "").trim();
-    if (!quantity || !expiresAt) return flash("Cantidad y caducidad son obligatorias");
-    const response = await fetch("/api/workspace", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "updatePurchase", itemId: showPurchaseEdit.id, quantity, expiresAt, detail }) }).catch(() => null);
+    const plannedStockId = String(form.get("plannedStockId") ?? "");
+    const target = planned.find((item) => item.id === plannedStockId);
+    if (!quantity || !expiresAt || !target) return flash("Alimento, cantidad y caducidad son obligatorios");
+    const response = await fetch("/api/workspace", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "updatePurchase", itemId: showPurchaseEdit.id, plannedStockId, quantity, expiresAt, detail }) }).catch(() => null);
     if (response && !response.ok && response.status !== 503) return flash("No se pudo actualizar el lote");
-    setPurchases((current) => current.map((item) => item.id === showPurchaseEdit.id ? { ...item, quantity, expiresAt, detail } : item));
+    setPurchases((current) => current.map((item) => item.id === showPurchaseEdit.id ? { ...item, name: target.name, category: target.category, unit: target.unit, quantity, expiresAt, detail } : item));
     setShowPurchaseEdit(null);
-    flash(`${showPurchaseEdit.name} actualizado`);
+    flash(`${target.name} actualizado`);
   }
   async function deletePurchase(item: Purchase) {
     if (!window.confirm(`¿Eliminar el lote de ${item.name}? Se retirará del inventario y de cualquier pack asociado.`)) return;
@@ -473,12 +485,9 @@ export function StockManager() {
                 name="category"
                 className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3"
               >
-                <option>Agua y otros</option>
-                <option>Cereales y básicos</option>
-                <option>Legumbres y conservas</option>
-                <option>Proteínas y conservas</option>
-                <option>Energía y desayunos</option>
-                <option>Equipamiento y energía</option>
+                {categoryOptions.map((category) => (
+                  <option key={category}>{category}</option>
+                ))}
               </select>
             </label>
             <button className="h-11 w-full rounded-xl bg-emerald-600 text-sm font-bold text-white">
@@ -490,6 +499,7 @@ export function StockManager() {
       {showPurchaseEdit && (
         <Modal title={`Editar lote: ${showPurchaseEdit.name}`} onClose={() => setShowPurchaseEdit(null)}>
           <form onSubmit={updatePurchase} className="space-y-4">
+            <label className="block text-sm font-semibold">Alimento objetivo<select name="plannedStockId" defaultValue={planned.find((item) => item.name === showPurchaseEdit.name)?.id} required className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 outline-none focus:border-emerald-500">{planned.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select><span className="mt-1 block text-xs font-normal text-slate-400">Puedes corregir una clasificación sin perder la caducidad ni los packs del lote.</span></label>
             <label className="block text-sm font-semibold">Cantidad<input name="quantity" type="number" min="0.01" step="0.01" defaultValue={showPurchaseEdit.quantity} required className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 outline-none focus:border-emerald-500" /></label>
             <label className="block text-sm font-semibold">Detalle opcional<input name="detail" defaultValue={showPurchaseEdit.detail ?? ""} placeholder="Ej. macarrones, fideos, bote de 500 g" className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 outline-none focus:border-emerald-500" /></label>
             <label className="block text-sm font-semibold">Fecha de caducidad<input name="expiresAt" type="date" defaultValue={showPurchaseEdit.expiresAt} required className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 outline-none focus:border-emerald-500" /></label>
@@ -513,7 +523,7 @@ export function StockManager() {
           <form onSubmit={updatePlanned} className="space-y-4">
             <label className="block text-sm font-semibold">Alimento<input name="name" defaultValue={showEdit.name} required className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 outline-none focus:border-emerald-500" /></label>
             <div className="grid grid-cols-2 gap-3"><label className="block text-sm font-semibold">Unidades objetivo<input name="quantity" type="number" min="0.01" step="0.01" defaultValue={showEdit.plannedQuantity} required className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 outline-none" /></label><label className="block text-sm font-semibold">Unidad<input name="unit" defaultValue={showEdit.unit} required className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 outline-none" /></label></div>
-            <label className="block text-sm font-semibold">Categoría<select name="category" defaultValue={showEdit.category} className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3"><option>Agua y otros</option><option>Cereales y básicos</option><option>Legumbres y conservas</option><option>Proteínas y conservas</option><option>Energía y desayunos</option><option>Equipamiento y energía</option></select></label>
+            <label className="block text-sm font-semibold">Categoría<select name="category" defaultValue={showEdit.category} className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3">{categoryOptions.map((category) => <option key={category}>{category}</option>)}</select></label>
             <p className="rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-800">Modificar el objetivo no cambia los lotes ya comprados.</p><button className="h-11 w-full rounded-xl bg-slate-900 text-sm font-bold text-white">Guardar cambios</button>
           </form>
         </Modal>

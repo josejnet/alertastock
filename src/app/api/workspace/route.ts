@@ -443,19 +443,42 @@ export async function POST(request: Request) {
     }
     if (action === "updatePurchase") {
       const itemId = String(body.itemId ?? "");
+      const plannedStockId = String(body.plannedStockId ?? "");
       const detail = String(body.detail ?? "").trim() || null;
       const quantity = positiveNumber(body.quantity);
       const expiresAt = new Date(`${String(body.expiresAt ?? "")}T00:00:00`);
       if (!itemId || !quantity || Number.isNaN(expiresAt.getTime())) return NextResponse.json({ error: "Quantity and expiry date are required" }, { status: 400 });
       const item = await db.item.findFirst({ where: { id: itemId, userId: user.id, status: "ACTIVE" } });
       if (!item) return NextResponse.json({ error: "Item not found" }, { status: 404 });
-      const planned = await db.plannedStock.findFirst({ where: { userId: user.id, name: item.name, active: true } });
+      const planned = await db.plannedStock.findFirst({
+        where: plannedStockId
+          ? { id: plannedStockId, userId: user.id, active: true }
+          : { userId: user.id, name: item.name, active: true },
+      });
       if (!planned) return NextResponse.json({ error: "Planned stock not found" }, { status: 400 });
-      const others = await db.item.aggregate({ where: { userId: user.id, name: item.name, status: "ACTIVE", NOT: { id: item.id } }, _sum: { quantity: true } });
+      const others = await db.item.aggregate({ where: { userId: user.id, name: planned.name, status: "ACTIVE", NOT: { id: item.id } }, _sum: { quantity: true } });
       const currentQuantity = decimal(item.quantity);
       const totalAfterUpdate = decimal(others._sum.quantity) + quantity;
-      if (quantity > currentQuantity && totalAfterUpdate > decimal(planned.plannedQuantity)) return NextResponse.json({ error: "Quantity exceeds pending stock objective" }, { status: 400 });
-      const updated = await db.item.update({ where: { id: item.id }, data: { detail, quantity, expiresAt } });
+      if ((planned.name !== item.name || quantity > currentQuantity) && totalAfterUpdate > decimal(planned.plannedQuantity)) return NextResponse.json({ error: "Quantity exceeds pending stock objective" }, { status: 400 });
+      const updated = await db.$transaction(async (tx) => {
+        const result = await tx.item.update({
+          where: { id: item.id },
+          data: {
+            name: planned.name,
+            categoryId: planned.categoryId,
+            unit: planned.unit,
+            detail,
+            quantity,
+            expiresAt,
+          },
+          include: { category: true },
+        });
+        await tx.stockMovement.updateMany({
+          where: { userId: user.id, itemId: item.id },
+          data: { plannedStockId: planned.id },
+        });
+        return result;
+      });
       return NextResponse.json(serializeItem(updated));
     }
     if (action === "deletePurchase") {
