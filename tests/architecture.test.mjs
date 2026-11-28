@@ -24,6 +24,8 @@ test("las mutaciones de workspace exigen sesión y aíslan los recursos por usua
   assert.match(route, /Pack quantity exceeds inventory/);
   assert.match(route, /Consumption exceeds available quantity/);
   assert.match(route, /action === "updatePurchase"/);
+  assert.match(route, /plannedStockId = String\(body\.plannedStockId/);
+  assert.match(route, /stockMovement\.updateMany/);
   assert.match(route, /action === "deletePurchase"/);
   assert.match(route, /action === "addShoppingItem"/);
   assert.match(route, /action === "applySurvivalTemplate"/);
@@ -97,6 +99,13 @@ test("packs separa los lotes por detalle y conserva la selección individual", a
   assert.match(packs, /detailGroups/);
   assert.match(packs, /__sin_detalle__/);
   assert.match(packs, /Añadir lote/);
+});
+
+test("el inventario permite reclasificar lotes y conserva todas las categorías", async () => {
+  const stock = await read("src/components/stock-manager.tsx");
+  assert.match(stock, /name="plannedStockId"/);
+  assert.match(stock, /corregir una clasificación sin perder la caducidad ni los packs/);
+  assert.match(stock, /initialCatalog\.map\(\(item\) => item\.category\)/);
 });
 
 test("el catálogo base incluye equipamiento mínimo para emergencias", async () => {
