@@ -14,10 +14,12 @@ import {
   Download,
   FolderPlus,
   Plus,
+  ShieldCheck,
   Trash2,
   Upload,
 } from "lucide-react";
-import { initialCatalog, type CatalogItem } from "@/lib/catalog";
+import { initialCatalog, survivalPlan, type CatalogItem } from "@/lib/catalog";
+import { nutritionUnitLabel } from "@/lib/nutrition";
 
 type MasterFood = CatalogItem & { id: string };
 type Purchase = {
@@ -44,6 +46,7 @@ export function SettingsManager() {
   const [foodQty, setFoodQty] = useState("1");
   const [newCategory, setNewCategory] = useState("");
   const [notice, setNotice] = useState("");
+  const [applyingTemplate, setApplyingTemplate] = useState(false);
   const [importResult, setImportResult] = useState<{
     added: number;
     rejected: string[];
@@ -183,6 +186,31 @@ export function SettingsManager() {
     flash(`${food.name} eliminado del maestro`);
   }
 
+  async function applySurvivalTemplate() {
+    const confirmed = window.confirm(
+      `Se actualizarán los objetivos al plan de ${survivalPlan.days} días para ${survivalPlan.people} personas con un ${survivalPlan.margin * 100}% de margen. El inventario comprado se conservará.`,
+    );
+    if (!confirmed) return;
+    setApplyingTemplate(true);
+    const data = await fetch("/api/workspace", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "applySurvivalTemplate" }),
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .catch(() => null);
+    setApplyingTemplate(false);
+    if (!data?.planned) return flash("No se pudo aplicar la plantilla");
+    const nextPlanned = data.planned as MasterFood[];
+    const templateNames = new Set(nextPlanned.map((item) => normalize(item.name)));
+    setFoods((current) => [
+      ...nextPlanned,
+      ...current.filter((item) => !templateNames.has(normalize(item.name))),
+    ]);
+    saveStock(nextPlanned, purchases);
+    flash("Plan de supervivencia de 6 meses aplicado");
+  }
+
   function exportCsv() {
     const rows = [["alimento", "unidades_compradas", "fecha_caducidad", "detalle"]];
     const byName = purchases.reduce<Record<string, Purchase[]>>(
@@ -305,6 +333,27 @@ export function SettingsManager() {
           antes pertenece a Stock a completar.
         </p>
       </div>
+      <section className="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 sm:flex-row sm:items-center">
+        <div className="flex items-start gap-3">
+          <ShieldCheck className="mt-0.5 shrink-0 text-emerald-700" size={21} />
+          <div>
+            <h3 className="font-bold text-emerald-950">Plan de supervivencia · 6 meses</h3>
+            <p className="mt-1 max-w-2xl text-xs leading-5 text-emerald-800">
+              Objetivos para {survivalPlan.people} personas durante {survivalPlan.days} días, con un {survivalPlan.margin * 100}% de margen.
+              Latas, botes y paquetes usan pesos netos normalizados para calcular
+              la autonomía. El agua cubre {survivalPlan.waterBufferDays} días
+              inmediatos; el resto requiere un suministro renovable y tratamiento.
+            </p>
+          </div>
+        </div>
+        <button
+          onClick={applySurvivalTemplate}
+          disabled={applyingTemplate}
+          className="shrink-0 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white disabled:cursor-wait disabled:opacity-60"
+        >
+          {applyingTemplate ? "Aplicando..." : "Aplicar plantilla"}
+        </button>
+      </section>
       <div className="grid gap-6 xl:grid-cols-2">
         <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-start justify-between">
@@ -366,6 +415,11 @@ export function SettingsManager() {
                     {food.category} · objetivo {food.plannedQuantity}{" "}
                     {food.unit}
                   </p>
+                  {nutritionUnitLabel(food.name) && (
+                    <p className="mt-0.5 truncate text-[10px] text-slate-400">
+                      Base nutricional: {nutritionUnitLabel(food.name)}
+                    </p>
+                  )}
                 </div>
                 {plannedNames.has(normalize(food.name)) ? (
                   <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700">

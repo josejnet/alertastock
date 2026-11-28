@@ -26,8 +26,46 @@ test("las mutaciones de workspace exigen sesión y aíslan los recursos por usua
   assert.match(route, /action === "updatePurchase"/);
   assert.match(route, /action === "deletePurchase"/);
   assert.match(route, /action === "addShoppingItem"/);
+  assert.match(route, /action === "applySurvivalTemplate"/);
   assert.match(route, /Purchase exceeds shopping list quantity/);
   assert.match(route, /db\.\$transaction/);
+});
+
+test("la plantilla de seis meses conserva 180 días operativos en todos los macros", async () => {
+  const foods = JSON.parse(await read("src/data/survival-foods.json"));
+  assert.ok(foods.length > 40);
+
+  const totals = foods.reduce(
+    (result, food) => {
+      assert.ok(food.plannedQuantity > 0, `${food.name}: objetivo inválido`);
+      assert.ok(food.unitAmount > 0, `${food.name}: falta peso neto`);
+      assert.ok(["g", "ml"].includes(food.unitMeasure), `${food.name}: medida inválida`);
+      const factor = food.plannedQuantity * food.unitAmount / 100;
+      result.kcal += food.nutrition.kcal * factor;
+      result.protein += food.nutrition.protein * factor;
+      result.carbs += food.nutrition.carbs * factor;
+      result.fat += food.nutrition.fat * factor;
+      return result;
+    },
+    { kcal: 0, protein: 0, carbs: 0, fat: 0 },
+  );
+
+  const dailyKcal = 4 * 2100;
+  const daily = {
+    kcal: dailyKcal,
+    protein: dailyKcal * 0.12 / 4,
+    carbs: dailyKcal * 0.68 / 4,
+    fat: dailyKcal * 0.20 / 9,
+  };
+  const operationalCoverage = Object.keys(daily).map(
+    (key) => totals[key] / daily[key] * 0.85,
+  );
+  assert.ok(Math.min(...operationalCoverage) >= 180);
+
+  const byName = Object.fromEntries(foods.map((food) => [food.name, food]));
+  assert.equal(byName["Atún"].unitAmount, 80);
+  assert.equal(byName["Chocolate negro"].unitAmount, 100);
+  assert.equal(byName["Galletas/crackers"].unitAmount, 500);
 });
 
 test("la navegación expone la revisión de información incompleta", async () => {
@@ -51,6 +89,8 @@ test("el catálogo base incluye equipamiento mínimo para emergencias", async ()
     assert.match(catalog, new RegExp(item));
   }
   assert.match(catalog, /Equipamiento y energía/);
+  assert.match(catalog, /plannedQuantity: 12, unit: "bidones de 20 L"/);
+  assert.match(catalog, /Filtro de agua por gravedad/);
 });
 
 test("el cron de correo permanece separado de la API de workspace", async () => {
