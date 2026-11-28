@@ -34,6 +34,8 @@ test("las mutaciones de workspace exigen sesión y aíslan los recursos por usua
 test("la plantilla de seis meses conserva 180 días operativos en todos los macros", async () => {
   const foods = JSON.parse(await read("src/data/survival-foods.json"));
   assert.ok(foods.length > 40);
+  assert.ok(!foods.some((food) => food.name === "Cuscús"));
+  assert.ok(!foods.some((food) => food.name === "Queso curado/envasado"));
 
   const totals = foods.reduce(
     (result, food) => {
