@@ -18,6 +18,7 @@ export const survivalPlan = {
 } as const;
 
 export const equipmentCategory = "Equipamiento y energía";
+export const retiredCatalogNames = ["Cuscús", "Queso curado/envasado"] as const;
 
 const foodCatalog: CatalogItem[] = survivalFoods.map((food) => ({
   name: food.name,

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
 import { defaultCalorieSettings } from "@/lib/nutrition";
-import { initialCatalog } from "@/lib/catalog";
+import { initialCatalog, retiredCatalogNames } from "@/lib/catalog";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -70,6 +70,14 @@ async function currentUser() {
   });
 }
 async function ensureDefaults(userId: string) {
+  await db.plannedStock.updateMany({
+    where: {
+      userId,
+      active: true,
+      normalizedName: { in: retiredCatalogNames.map(normalize) },
+    },
+    data: { active: false },
+  });
   const count = await db.plannedStock.count({
     where: { userId, active: true },
   });
@@ -239,6 +247,14 @@ export async function POST(request: Request) {
           }),
         ),
       );
+      await db.plannedStock.updateMany({
+        where: {
+          userId: user.id,
+          active: true,
+          normalizedName: { in: retiredCatalogNames.map(normalize) },
+        },
+        data: { active: false },
+      });
       const planned = await db.plannedStock.findMany({
         where: { userId: user.id, active: true },
         include: { category: true },
