@@ -67,3 +67,12 @@ test("el panel ofrece filtros de caducidad y modo oscuro", async () => {
   assert.match(calendar, /Caduca hoy/);
   assert.match(shell, /alertastock-dark-mode/);
 });
+
+test("el consumo valida la cantidad antes de habilitar la confirmación", async () => {
+  const consumption = await read("src/components/consumption-manager.tsx");
+  assert.match(consumption, /consumptionQuantity > 0/);
+  assert.match(consumption, /consumptionQuantity <= \(selected\?\.quantity \?\? 0\)/);
+  assert.match(consumption, /disabled=\{!isConsumptionValid\}/);
+  assert.match(consumption, /aria-invalid=\{!isConsumptionValid\}/);
+  assert.match(consumption, /formatQuantity\(remainingQuantity, selected\.unit\)/);
+});
