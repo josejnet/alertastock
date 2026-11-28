@@ -71,9 +71,23 @@ test("la plantilla de seis meses conserva 180 días operativos en todos los macr
 test("la navegación expone la revisión de información incompleta", async () => {
   const shell = await read("src/components/app-shell.tsx");
   const section = await read("src/app/dashboard/[section]/page.tsx");
+  const review = await read("src/components/data-review-manager.tsx");
   assert.match(shell, /Revisar datos/);
   assert.match(shell, /DataReviewManager/);
   assert.match(section, /revisar: "Revisar datos"/);
+  assert.match(review, /Sin detalle a añadir/);
+  assert.match(review, /updateDetail\(item, noDetailLabel\)/);
+});
+
+test("la lista de compra propone alimentos según el déficit nutricional", async () => {
+  const shopping = await read("src/components/shopping-list-manager.tsx");
+  const proposal = await read("src/lib/macro-shopping.ts");
+  assert.match(shopping, /Propuesta por macronutrientes/);
+  assert.match(shopping, /buildMacroShoppingProposal/);
+  assert.match(shopping, /action: "addShoppingItem"/);
+  assert.match(proposal, /limitingMetric/);
+  assert.match(proposal, /14 \/ survivalPlan\.days/);
+  assert.match(proposal, /suggestions\.length < maxItems/);
 });
 
 test("packs separa los lotes por detalle y conserva la selección individual", async () => {

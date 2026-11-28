@@ -8,10 +8,12 @@ import {
   PackagePlus,
   Printer,
   Search,
+  Sparkles,
   ShoppingCart,
   X,
 } from "lucide-react";
 import { initialCatalog, isEquipmentItem, isEquipmentName, type CatalogItem } from "@/lib/catalog";
+import { buildMacroShoppingProposal } from "@/lib/macro-shopping";
 
 type Planned = CatalogItem & { id: string };
 type Purchase = {
@@ -45,6 +47,7 @@ export function ShoppingListManager() {
   const [shoppingItemId, setShoppingItemId] = useState<string | null>(null);
   const [shoppingList, setShoppingList] = useState<ShoppingLine[]>([]);
   const [notice, setNotice] = useState("");
+  const [addingProposal, setAddingProposal] = useState(false);
   const today = new Date().toISOString().slice(0, 10);
   useEffect(() => {
     const saved = localStorage.getItem(stockKey);
@@ -114,6 +117,22 @@ export function ShoppingListManager() {
     (total, item) => total + pending(item),
     0,
   );
+  const proposalAvailable = useMemo(
+    () => [
+      ...purchases.map((item) => ({ name: item.name, quantity: item.quantity })),
+      ...shoppingList
+        .filter((item) => item.remainingQuantity > 0)
+        .map((item) => ({
+          name: item.name,
+          quantity: item.remainingQuantity,
+        })),
+    ],
+    [purchases, shoppingList],
+  );
+  const macroProposal = useMemo(
+    () => buildMacroShoppingProposal(planned, proposalAvailable),
+    [planned, proposalAvailable],
+  );
   const buyingLimit = buying
     ? shoppingItemId
       ? shoppingList.find((line) => line.id === shoppingItemId)?.remainingQuantity ?? pending(buying)
@@ -147,6 +166,53 @@ export function ShoppingListManager() {
     setShoppingList((current) => [...current.filter((item) => item.plannedStockId !== adding.id), line]);
     setAdding(null);
     flash(`${adding.name} añadido a la lista de compra`);
+  }
+  async function addMacroProposal() {
+    if (!macroProposal.length || addingProposal) return;
+    setAddingProposal(true);
+    const lines = await Promise.all(
+      macroProposal.map(async (suggestion) => {
+        const plannedItem = planned.find(
+          (item) => item.id === suggestion.plannedStockId,
+        );
+        if (!plannedItem) return null;
+        const response = await fetch("/api/workspace", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "addShoppingItem",
+            plannedStockId: suggestion.plannedStockId,
+            quantity: suggestion.quantity,
+          }),
+        }).catch(() => null);
+        if (response?.ok) return (await response.json()) as ShoppingLine;
+        const existing = shoppingList.find(
+          (line) => line.plannedStockId === suggestion.plannedStockId,
+        );
+        const desiredQuantity = Math.min(
+          pending(plannedItem),
+          (existing?.desiredQuantity ?? 0) + suggestion.quantity,
+        );
+        return {
+          id: existing?.id ?? crypto.randomUUID(),
+          plannedStockId: plannedItem.id,
+          name: plannedItem.name,
+          desiredQuantity,
+          purchasedQuantity: existing?.purchasedQuantity ?? 0,
+          remainingQuantity:
+            desiredQuantity - (existing?.purchasedQuantity ?? 0),
+          unit: plannedItem.unit,
+        } satisfies ShoppingLine;
+      }),
+    );
+    const validLines = lines.filter((line): line is ShoppingLine => Boolean(line));
+    setShoppingList((current) => {
+      const next = new Map(current.map((line) => [line.plannedStockId, line]));
+      for (const line of validLines) next.set(line.plannedStockId, line);
+      return Array.from(next.values());
+    });
+    setAddingProposal(false);
+    flash(`${validLines.length} recomendaciones añadidas a la lista`);
   }
   async function removeFromShoppingList(line: ShoppingLine) {
     await fetch("/api/workspace", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "removeShoppingItem", id: line.id }) }).catch(() => undefined);
@@ -239,6 +305,62 @@ export function ShoppingListManager() {
         registro de compra con caducidad → inventario real. Al consumir una
         unidad, vuelve automáticamente a esta lista.
       </div>
+      <section className="mt-6 rounded-2xl border border-violet-200 bg-violet-50 p-5">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+          <div className="flex items-start gap-3">
+            <Sparkles className="mt-0.5 shrink-0 text-violet-700" size={21} />
+            <div>
+              <h3 className="font-bold text-violet-950">
+                Propuesta por macronutrientes
+              </h3>
+              <p className="mt-1 max-w-2xl text-xs leading-5 text-violet-800">
+                Prioriza el nutriente con menor cobertura y tiene en cuenta lo
+                comprado y lo que ya está en tu lista. Cada propuesta intenta
+                recuperar aproximadamente un bloque de 14 días.
+              </p>
+            </div>
+          </div>
+          {macroProposal.length > 0 && (
+            <button
+              type="button"
+              onClick={addMacroProposal}
+              disabled={addingProposal}
+              className="shrink-0 rounded-xl bg-violet-700 px-4 py-2.5 text-sm font-bold text-white disabled:cursor-wait disabled:opacity-60"
+            >
+              {addingProposal ? "Añadiendo..." : "Añadir propuesta"}
+            </button>
+          )}
+        </div>
+        {macroProposal.length > 0 ? (
+          <div className="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+            {macroProposal.map((suggestion) => (
+              <div
+                key={suggestion.plannedStockId}
+                className="rounded-xl border border-violet-100 bg-white p-3"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-slate-800">
+                      {suggestion.name}
+                    </p>
+                    <p className="mt-1 text-xs text-violet-700">
+                      {suggestion.reason}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-violet-100 px-2 py-1 text-xs font-bold text-violet-800">
+                    {suggestion.quantity.toLocaleString("es-ES")} {suggestion.unit}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-4 rounded-xl bg-white p-3 text-sm text-violet-800">
+            La compra pendiente ya está cubierta por tu lista o no quedan
+            déficits nutricionales calculables.
+          </p>
+        )}
+      </section>
       <section id="shopping-list-print" className="mt-6 overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm">
         <div className="flex items-center justify-between gap-4 border-b border-amber-100 bg-amber-50 p-5">
           <div>
@@ -411,7 +533,7 @@ export function ShoppingListManager() {
         </Modal>
       )}
       {notice && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white shadow-xl">
+        <div role="status" aria-live="polite" className="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white shadow-xl">
           <Check size={16} className="text-emerald-400" />
           {notice}
         </div>
