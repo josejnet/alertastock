@@ -13,12 +13,14 @@ type Purchase = {
 };
 
 const stockKey = "reservaclara-stock-v1";
+const noDetailLabel = "Sin detalle a añadir";
 
 export function DataReviewManager() {
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [selected, setSelected] = useState<Purchase | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [savingId, setSavingId] = useState<string | null>(null);
 
   useEffect(() => {
     const local = JSON.parse(localStorage.getItem(stockKey) ?? "{}");
@@ -41,6 +43,29 @@ export function DataReviewManager() {
     window.setTimeout(() => setNotice(""), 2800);
   }
 
+  async function updateDetail(item: Purchase, detail: string) {
+    setSavingId(item.id);
+    const response = await fetch("/api/workspace", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "updatePurchase", itemId: item.id, detail, quantity: item.quantity, expiresAt: item.expiresAt }),
+    }).catch(() => null);
+    if (response && !response.ok && response.status !== 503) {
+      setSavingId(null);
+      setError("No se pudo guardar el detalle.");
+      return false;
+    }
+    const updated = purchases.map((candidate) =>
+      candidate.id === item.id ? { ...candidate, detail } : candidate,
+    );
+    setPurchases(updated);
+    const local = JSON.parse(localStorage.getItem(stockKey) ?? "{}");
+    localStorage.setItem(stockKey, JSON.stringify({ ...local, purchases: updated }));
+    setSavingId(null);
+    setError("");
+    return true;
+  }
+
   async function saveDetail(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected) return;
@@ -49,24 +74,15 @@ export function DataReviewManager() {
       setError("Escribe una variedad, formato o tipo de envase.");
       return;
     }
-    const response = await fetch("/api/workspace", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "updatePurchase", itemId: selected.id, detail, quantity: selected.quantity, expiresAt: selected.expiresAt }),
-    }).catch(() => null);
-    if (response && !response.ok && response.status !== 503) {
-      setError("No se pudo guardar el detalle.");
-      return;
-    }
-    const next = purchases.map((item) =>
-      item.id === selected.id ? { ...item, detail } : item,
-    );
-    setPurchases(next);
-    const local = JSON.parse(localStorage.getItem(stockKey) ?? "{}");
-    localStorage.setItem(stockKey, JSON.stringify({ ...local, purchases: next }));
+    if (!(await updateDetail(selected, detail))) return;
     setSelected(null);
-    setError("");
     flash(`${selected.name} actualizado`);
+  }
+
+  async function markWithoutDetail(item: Purchase) {
+    if (!(await updateDetail(item, noDetailLabel))) return;
+    if (selected?.id === item.id) setSelected(null);
+    flash(`${item.name} marcado sin detalle`);
   }
 
   return (
@@ -81,6 +97,7 @@ export function DataReviewManager() {
         <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
           Completa los detalles opcionales de tus lotes para distinguir, por ejemplo,
           macarrones, fideos o el formato concreto dentro de una misma categoría.
+          Si no aporta información útil, márcalo como “Sin detalle a añadir”.
         </p>
       </div>
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -88,7 +105,7 @@ export function DataReviewManager() {
           <div>
             <h3 className="font-bold text-slate-900">Artículos con información pendiente</h3>
             <p className="mt-1 text-sm text-slate-500">
-              {incomplete.length} {incomplete.length === 1 ? "lote necesita" : "lotes necesitan"} un detalle.
+              {incomplete.length} {incomplete.length === 1 ? "lote necesita" : "lotes necesitan"} revisión.
             </p>
           </div>
           <ClipboardPenLine className="text-emerald-600" size={22} />
@@ -103,12 +120,24 @@ export function DataReviewManager() {
                 </p>
                 <p className="mt-1 text-xs font-medium text-amber-700">Detalle pendiente</p>
               </div>
-              <button
-                onClick={() => { setSelected(item); setError(""); }}
-                className="shrink-0 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white"
-              >
-                Completar detalle
-              </button>
+              <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={() => markWithoutDetail(item)}
+                  disabled={savingId === item.id}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 disabled:cursor-wait disabled:opacity-60"
+                >
+                  Sin detalle a añadir
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setSelected(item); setError(""); }}
+                  disabled={savingId === item.id}
+                  className="rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
+                >
+                  Completar detalle
+                </button>
+              </div>
             </div>
           ))}
           {incomplete.length === 0 && (
@@ -137,12 +166,13 @@ export function DataReviewManager() {
                 <span className="mt-1 block text-xs font-normal text-slate-400">Indica variedad, formato o tipo de envase.</span>
               </label>
               {error && <p className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{error}</p>}
-              <button className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-bold text-white"><Check size={16} />Guardar detalle</button>
+              <button disabled={savingId === selected.id} className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-bold text-white disabled:cursor-wait disabled:opacity-60"><Check size={16} />{savingId === selected.id ? "Guardando..." : "Guardar detalle"}</button>
+              <button type="button" onClick={() => markWithoutDetail(selected)} disabled={savingId === selected.id} className="h-11 w-full rounded-xl border border-slate-200 text-sm font-bold text-slate-600 disabled:cursor-wait disabled:opacity-60">Sin detalle a añadir</button>
             </form>
           </div>
         </div>
       )}
-      {notice && <div className="fixed bottom-6 right-6 z-50 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white shadow-xl">{notice}</div>}
+      {notice && <div role="status" aria-live="polite" className="fixed bottom-6 right-6 z-50 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white shadow-xl">{notice}</div>}
     </div>
   );
 }

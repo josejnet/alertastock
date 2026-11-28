@@ -202,6 +202,58 @@ export async function POST(request: Request) {
     const user = await currentUser();
     const body = await request.json();
     const action = String(body.action ?? "");
+    if (action === "applySurvivalTemplate") {
+      const categoryRows = await Promise.all(
+        categories.map((name) =>
+          db.category.upsert({
+            where: { userId_slug: { userId: user.id, slug: normalize(name) } },
+            update: {},
+            create: { userId: user.id, name, slug: normalize(name) },
+          }),
+        ),
+      );
+      const categoryBySlug = new Map(categoryRows.map((row) => [row.slug, row.id]));
+      await db.$transaction(
+        initialCatalog.map((item) =>
+          db.plannedStock.upsert({
+            where: {
+              userId_normalizedName: {
+                userId: user.id,
+                normalizedName: normalize(item.name),
+              },
+            },
+            update: {
+              plannedQuantity: item.plannedQuantity,
+              unit: item.unit,
+              categoryId: categoryBySlug.get(normalize(item.category)),
+              active: true,
+            },
+            create: {
+              userId: user.id,
+              name: item.name,
+              normalizedName: normalize(item.name),
+              plannedQuantity: item.plannedQuantity,
+              unit: item.unit,
+              categoryId: categoryBySlug.get(normalize(item.category)),
+            },
+          }),
+        ),
+      );
+      const planned = await db.plannedStock.findMany({
+        where: { userId: user.id, active: true },
+        include: { category: true },
+        orderBy: { name: "asc" },
+      });
+      return NextResponse.json({
+        planned: planned.map((item) => ({
+          id: item.id,
+          name: item.name,
+          category: item.category?.name ?? "Sin categoría",
+          plannedQuantity: decimal(item.plannedQuantity),
+          unit: item.unit,
+        })),
+      });
+    }
     if (action === "saveNutrition") {
       const values = body.values ?? {};
       const result = await db.nutritionSettings.upsert({
