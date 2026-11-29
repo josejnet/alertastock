@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "postinstall": "prisma generate",
-    "test": "node --test tests/architecture.test.mjs"
+    "test": "node --test"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.3",

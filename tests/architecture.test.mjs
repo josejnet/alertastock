@@ -96,9 +96,16 @@ test("la lista de compra propone alimentos según el déficit nutricional", asyn
 
 test("packs separa los lotes por detalle y conserva la selección individual", async () => {
   const packs = await read("src/components/pack-manager.tsx");
+  const suggestions = await read("src/lib/pack-suggestions.ts");
   assert.match(packs, /detailGroups/);
   assert.match(packs, /__sin_detalle__/);
   assert.match(packs, /Añadir lote/);
+  assert.match(packs, /Propuesta por caducidad y variedad/);
+  assert.match(packs, /buildPackSuggestion/);
+  assert.match(packs, /Revisar y cerrar pack/);
+  assert.match(suggestions, /foodCounts\.get\(leftFood\).*\* 180/s);
+  assert.match(suggestions, /categoryCounts\.get\(leftCategory\).*\* 28/s);
+  assert.match(suggestions, /Math\.min\(1, candidate\.quantity\)/);
 });
 
 test("el inventario permite reclasificar lotes y conserva todas las categorías", async () => {

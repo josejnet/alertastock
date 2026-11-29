@@ -28,7 +28,7 @@ AlertaStock separa la planificación de la existencia real:
 2. **Lista de compra** propone únicamente artículos que todavía tienen unidades pendientes.
 3. **Inventario** registra las compras reales. La caducidad es obligatoria y el detalle es opcional: `macarrones`, `fideos`, marca o formato.
 4. **Consumos** descuenta unidades de lotes concretos. Lo consumido vuelve a aparecer como pendiente de compra.
-5. **Packs y lotes** agrupan compras concretas en cajas o ubicaciones. Crear un pack no reduce el stock; solo añade trazabilidad.
+5. **Packs y lotes** propone cajas combinando caducidad próxima y variedad. Excluye lotes caducados o ya ubicados, limita inicialmente cada lote a una unidad y deja añadir o quitar artículos antes de cerrar el pack. Crear un pack no reduce el stock; solo añade trazabilidad.
 6. **Calendario** resume los artículos que caducan en 3, 6 y 9 meses, con su pack y localización.
 7. **PDF** genera un informe de caducidades con esa misma información.
 8. **Autonomía** calcula días de cobertura por calorías, proteínas, hidratos y grasas. La cifra prudente queda limitada por el nutriente que se agota antes y aplica un margen operativo del 15%.

@@ -11,12 +11,14 @@ import {
   MapPin,
   PackagePlus,
   Search,
+  Sparkles,
   Tag,
   Trash2,
   X,
 } from "lucide-react";
 import { Document, Page, PDFDownloadLink, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { initialCatalog, isEquipmentItem, isEquipmentName, type CatalogItem } from "@/lib/catalog";
+import { buildPackSuggestion } from "@/lib/pack-suggestions";
 
 type Planned = CatalogItem & { id: string };
 type Purchase = {
@@ -63,6 +65,7 @@ export function PackManager() {
   const [duplicateSource, setDuplicateSource] = useState<Pack | null>(null);
   const [editSource, setEditSource] = useState<Pack | null>(null);
   const [onlyUnassigned, setOnlyUnassigned] = useState(false);
+  const [suggestionSize, setSuggestionSize] = useState(8);
   const [notice, setNotice] = useState("");
   useEffect(() => {
     const stock = JSON.parse(localStorage.getItem(stockKey) ?? "{}");
@@ -121,6 +124,18 @@ export function PackManager() {
     (sum, quantity) => sum + quantity,
     0,
   );
+  const selectedOverview = useMemo(() => {
+    const selectedPurchases = Object.keys(selected)
+      .map((id) => purchaseById.get(id))
+      .filter((purchase): purchase is Purchase => Boolean(purchase));
+    const expiries = selectedPurchases.map((purchase) => purchase.expiresAt).sort();
+    return {
+      lots: selectedPurchases.length,
+      foods: new Set(selectedPurchases.map((purchase) => purchase.name.toLocaleLowerCase("es"))).size,
+      categories: new Set(selectedPurchases.map((purchase) => purchase.category || "Sin categoría")).size,
+      earliestExpiry: expiries[0] ?? "",
+    };
+  }, [purchaseById, selected]);
   function flash(message: string) {
     setNotice(message);
     window.setTimeout(() => setNotice(""), 2800);
@@ -135,6 +150,25 @@ export function PackManager() {
       delete next[id];
       return next;
     });
+  }
+  function suggestPack() {
+    const proposal = buildPackSuggestion(
+      purchases.map((purchase) => ({
+        ...purchase,
+        assigned: Boolean(purchase.packs?.length || packByPurchase.has(purchase.id)),
+      })),
+      { maxLines: suggestionSize },
+    );
+    if (!proposal.lotCount) {
+      flash("No hay lotes sin pack y dentro de fecha para preparar una propuesta");
+      return;
+    }
+    setSelected(proposal.selected);
+    setOnlyUnassigned(true);
+    setDuplicateSource(null);
+    setEditSource(null);
+    setShowCreate(false);
+    flash(`Propuesta preparada: ${proposal.foodCount} alimentos de ${proposal.categoryCount} categorías`);
   }
   async function createPack(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -255,9 +289,45 @@ export function PackManager() {
           className="flex w-fit items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-emerald-200 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <PackagePlus size={17} />
-          Crear pack {selectedCount ? `(${selectedCount})` : ""}
+          Cerrar pack {selectedCount ? `(${selectedOverview.lots} lotes)` : ""}
         </button>
       </div>
+      <section className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 shadow-sm">
+        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="rounded-xl bg-white p-2 text-emerald-600 shadow-sm">
+              <Sparkles size={20} />
+            </span>
+            <div>
+              <h3 className="font-bold text-emerald-950">Propuesta por caducidad y variedad</h3>
+              <p className="mt-1 max-w-3xl text-sm leading-5 text-emerald-800">
+                Prioriza lo que caduca antes, pero penaliza repetir el mismo alimento y la misma categoría.
+                No incluye lotes caducados ni ya asignados, y empieza con un máximo de una unidad por lote.
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-end gap-2">
+            <label className="text-xs font-semibold text-emerald-900">
+              Máximo de lotes
+              <select
+                value={suggestionSize}
+                onChange={(event) => setSuggestionSize(Number(event.target.value))}
+                className="mt-1 block h-10 rounded-lg border border-emerald-200 bg-white px-3 text-sm"
+              >
+                {[6, 8, 10, 12].map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={suggestPack}
+              disabled={!purchases.length}
+              className="h-10 rounded-lg bg-emerald-700 px-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {selectedCount ? "Regenerar propuesta" : "Proponer pack variado"}
+            </button>
+          </div>
+        </div>
+      </section>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
         <div>
           <p className="font-bold">Control de ubicación</p>
@@ -358,7 +428,7 @@ export function PackManager() {
             <div>
               <h3 className="font-bold">Contenido del nuevo pack</h3>
               <p className="mt-1 text-xs text-slate-500">
-                {selectedCount} unidades seleccionadas
+                {selectedOverview.lots} lotes · {selectedOverview.foods} alimentos · {selectedOverview.categories} categorías
               </p>
             </div>
             <Archive className="text-emerald-500" size={20} />
@@ -405,7 +475,7 @@ export function PackManager() {
               onClick={() => setShowCreate(true)}
               className="mt-5 w-full rounded-xl bg-slate-900 py-2.5 text-sm font-bold text-white"
             >
-              Completar datos del pack
+              Revisar y cerrar pack
             </button>
           )}
         </section>
@@ -543,7 +613,7 @@ export function PackManager() {
                 name="expiresAt"
                 type="date"
                 required
-                defaultValue={editSource?.expiresAt ?? duplicateSource?.expiresAt ?? ""}
+                defaultValue={editSource?.expiresAt ?? duplicateSource?.expiresAt ?? selectedOverview.earliestExpiry}
                 className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 outline-none"
               />
             </label>
@@ -551,7 +621,7 @@ export function PackManager() {
               {editSource ? "Puedes quitar artículos desde la ficha del pack o modificar aquí sus datos. El stock nunca se modifica." : duplicateSource ? "Se ha copiado el contenido del pack. Revisa el nombre, código, ubicación y caducidad antes de guardarlo." : "Crear el pack no resta existencias. Solo asigna código, ubicación y una fecha común para organizarlo."}
             </p>
             <button className="h-11 w-full rounded-xl bg-emerald-600 text-sm font-bold text-white">
-              {editSource ? "Guardar cambios" : duplicateSource ? "Guardar pack duplicado" : "Crear caja"}
+              {editSource ? "Guardar cambios" : duplicateSource ? "Guardar pack duplicado" : "Cerrar pack"}
             </button>
           </form>
         </Modal>
