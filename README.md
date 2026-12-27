@@ -33,7 +33,7 @@ AlertaStock separa la planificación de la existencia real:
 7. **PDF** genera un informe de caducidades con esa misma información.
 8. **Autonomía** calcula días de cobertura por calorías, proteínas, hidratos y grasas. La cifra prudente queda limitada por el nutriente que se agota antes y aplica un margen operativo del 15%.
 9. **Equipamiento** es un módulo independiente para altas y gestión de material no alimentario: hornillo, gas, linternas, pilas, agua, botiquín y herramientas.
-10. **Revisar datos** localiza compras sin detalle o información incompleta para poder corregirlas.
+10. **Revisar datos** localiza compras sin detalle o información incompleta para poder corregirlas. También detecta lotes duplicados y permite fusionarlos conservando sus packs.
 
 ### Flujo recomendado
 
