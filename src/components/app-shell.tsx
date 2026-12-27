@@ -21,6 +21,7 @@ import {
   Users,
   Wrench,
 } from "lucide-react";
+import { clearWorkspaceCache, migrationKey, readLegacySnapshot } from "@/lib/legacy-snapshot";
 import { AdminManager } from "@/components/admin-manager";
 import { AutonomyManager } from "@/components/autonomy-manager";
 import { CalendarManager } from "@/components/calendar-manager";
@@ -69,26 +70,25 @@ export function AppShell({ section }: { section: string }) {
     document.documentElement.classList.toggle("dark-mode", next);
   }
   useEffect(() => {
-    const migrationKey = "reservaclara-db-migrated-v1";
     const migrationInFlightKey = "reservaclara-db-migration-in-flight-v1";
     if (
       localStorage.getItem(migrationKey) ||
       sessionStorage.getItem(migrationInFlightKey)
     )
       return;
-    const stock = JSON.parse(localStorage.getItem("reservaclara-stock-v1") ?? "{}");
-    const packs = JSON.parse(localStorage.getItem("reservaclara-packs-v1") ?? "[]");
-    const members = JSON.parse(localStorage.getItem("reservaclara-household-v1") ?? "[]");
-    const nutrition = JSON.parse(localStorage.getItem("reservaclara-calorie-settings-v1") ?? "{}");
-    const snapshot = { planned: stock.planned ?? [], purchases: stock.purchases ?? [], packs, members, nutrition };
-    const hasLocalData = snapshot.planned.length || snapshot.purchases.length || snapshot.packs.length || snapshot.members.length;
-    if (!hasLocalData) return;
+    const snapshot = readLegacySnapshot(localStorage);
+    if (!snapshot) {
+      // Sin datos antiguos no hay nada que migrar, ni ahora ni cuando exista caché.
+      localStorage.setItem(migrationKey, "1");
+      return;
+    }
     sessionStorage.setItem(migrationInFlightKey, "1");
     fetch("/api/workspace").then((response) => { if (!response.ok) return null; return fetch("/api/workspace", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "importSnapshot", snapshot }) }); }).then((response) => { if (!response?.ok) return; localStorage.setItem(migrationKey, "1"); window.location.reload(); }).catch(() => undefined);
     return () => sessionStorage.removeItem(migrationInFlightKey);
   }, []);
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
+    clearWorkspaceCache(localStorage);
     router.push("/");
   }
   return (

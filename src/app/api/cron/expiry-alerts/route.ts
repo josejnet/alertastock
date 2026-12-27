@@ -10,7 +10,8 @@ function daysBetween(from: Date, to: Date) {
 }
 
 export async function GET(request: NextRequest) {
-  if (request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Sin secreto configurado, la comparación aceptaría «Bearer undefined».
+  if (!process.env.CRON_SECRET || request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!process.env.DATABASE_URL || !process.env.RESEND_API_KEY) return NextResponse.json({ error: "Missing environment variables" }, { status: 500 });
 
   const today = new Date(); today.setUTCHours(0, 0, 0, 0);

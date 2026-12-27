@@ -65,7 +65,8 @@ async function main() {
       });
       await db.plannedStock.upsert({
         where: { userId_normalizedName: { userId: user.id, normalizedName: slug(name) } },
-        update: { plannedQuantity: quantity, unit, categoryId: categoryRow.id, active: true },
+        // Repetir el seed en un despliegue no debe pisar objetivos personalizados.
+        update: {},
         create: { userId: user.id, name, normalizedName: slug(name), plannedQuantity: quantity, unit, categoryId: categoryRow.id },
       });
     }

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CalendarDays, Download, Filter, MapPin, Package, Tag } from "lucide-react";
 import { Document, Page, PDFDownloadLink, StyleSheet, Text, View } from "@react-pdf/renderer";
-import { isEquipmentName } from "@/lib/catalog";
+import { isEquipmentPurchase } from "@/lib/catalog";
 
 type Purchase = { id: string; name: string; detail?: string | null; category?: string | null; quantity: number; unit: string; expiresAt: string };
 type Pack = { id: string; name: string; code: string; location: string; expiresAt: string; items: { purchaseId: string }[] };
@@ -18,7 +18,7 @@ function formatDate(value: string) { return new Date(`${value}T00:00:00`).toLoca
 export function CalendarManager() {
   const [purchases, setPurchases] = useState<Purchase[]>([]); const [packs, setPacks] = useState<Pack[]>([]); const [loaded, setLoaded] = useState(false);
   const [filter, setFilter] = useState<"all" | "expired" | "today" | "week" | "month">("all");
-  useEffect(() => { const saved = JSON.parse(localStorage.getItem(stockKey) ?? "{}"); setPurchases((saved.purchases ?? []).filter((item: Purchase) => item.category !== "Equipamiento y energía" && !isEquipmentName(item.name))); setPacks(JSON.parse(localStorage.getItem(packsKey) ?? "[]")); fetch("/api/workspace").then((response) => response.ok ? response.json() : null).then((data) => { if (data) { setPurchases((data.purchases ?? []).filter((item: Purchase) => item.category !== "Equipamiento y energía" && !isEquipmentName(item.name))); setPacks(data.packs); } setLoaded(true); }).catch(() => setLoaded(true)); }, []);
+  useEffect(() => { const saved = JSON.parse(localStorage.getItem(stockKey) ?? "{}"); setPurchases((saved.purchases ?? []).filter((item: Purchase) => !isEquipmentPurchase(item))); setPacks(JSON.parse(localStorage.getItem(packsKey) ?? "[]")); fetch("/api/workspace").then((response) => response.ok ? response.json() : null).then((data) => { if (data) { setPurchases((data.purchases ?? []).filter((item: Purchase) => !isEquipmentPurchase(item))); setPacks(data.packs); } setLoaded(true); }).catch(() => setLoaded(true)); }, []);
   const horizons = useMemo<Horizon[]>(() => {
     const today = new Date(); today.setHours(0, 0, 0, 0); const packByPurchase = new Map<string, Pack[]>();
     packs.forEach((pack) => pack.items.forEach((item) => packByPurchase.set(item.purchaseId, [...(packByPurchase.get(item.purchaseId) ?? []), pack])));
