@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { db } from "@/lib/db";
 import { defaultCalorieSettings } from "@/lib/nutrition";
+import { duplicateActions } from "@/lib/workspace/duplicates";
 import { householdActions } from "@/lib/workspace/household";
 import { importActions } from "@/lib/workspace/imports";
 import { inventoryActions } from "@/lib/workspace/inventory";
@@ -30,6 +31,7 @@ const actions = new Map<string, ActionHandler>(
     ...inventoryActions,
     ...packActions,
     ...importActions,
+    ...duplicateActions,
   }),
 );
 

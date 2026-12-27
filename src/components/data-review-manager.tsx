@@ -1,7 +1,8 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Check, ClipboardPenLine, X } from "lucide-react";
+import { DuplicateLots } from "@/components/duplicate-lots";
 import { saveWorkspace } from "@/lib/workspace-client";
 
 type Purchase = {
@@ -23,16 +24,21 @@ export function DataReviewManager() {
   const [notice, setNotice] = useState("");
   const [savingId, setSavingId] = useState<string | null>(null);
 
+  const loadPurchases = useCallback(
+    () =>
+      fetch("/api/workspace")
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data) => {
+          if (data) setPurchases(data.purchases ?? []);
+        })
+        .catch(() => undefined),
+    [],
+  );
   useEffect(() => {
     const local = JSON.parse(localStorage.getItem(stockKey) ?? "{}");
     setPurchases(local.purchases ?? []);
-    fetch("/api/workspace")
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data) => {
-        if (data) setPurchases(data.purchases ?? []);
-      })
-      .catch(() => undefined);
-  }, []);
+    loadPurchases();
+  }, [loadPurchases]);
 
   const incomplete = useMemo(
     () => purchases.filter((item) => !item.detail?.trim()),
@@ -99,6 +105,7 @@ export function DataReviewManager() {
           Si no aporta información útil, márcalo como “Sin detalle a añadir”.
         </p>
       </div>
+      <DuplicateLots onMerged={loadPurchases} onNotice={flash} />
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex items-center justify-between gap-4 border-b border-slate-100 p-5">
           <div>
