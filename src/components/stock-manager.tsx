@@ -13,7 +13,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { initialCatalog, isEquipmentItem, isEquipmentName, type CatalogItem } from "@/lib/catalog";
+import { saveWorkspace } from "@/lib/workspace-client";
+import { initialCatalog, isEquipmentItem, isEquipmentPurchase, type CatalogItem } from "@/lib/catalog";
 
 type Planned = CatalogItem & { id: string };
 type Purchase = {
@@ -43,7 +44,7 @@ export function StockManager() {
     if (saved) {
       const parsed = JSON.parse(saved);
       setPlanned((parsed.planned ?? []).filter((item: Planned) => !isEquipmentItem(item)));
-      setPurchases((parsed.purchases ?? []).filter((item: Purchase) => item.category !== "Equipamiento y energía" && !isEquipmentName(item.name)));
+      setPurchases((parsed.purchases ?? []).filter((item: Purchase) => !isEquipmentPurchase(item)));
     } else
       setPlanned(
         initialCatalog.filter((item) => !isEquipmentItem(item)).map((item, index) => ({
@@ -56,7 +57,7 @@ export function StockManager() {
       .then((data) => {
         if (!data) return;
         setPlanned((data.planned ?? []).filter((item: Planned) => !isEquipmentItem(item)));
-        setPurchases((data.purchases ?? []).filter((item: Purchase) => item.category !== "Equipamiento y energía" && !isEquipmentName(item.name)));
+        setPurchases((data.purchases ?? []).filter((item: Purchase) => !isEquipmentPurchase(item)));
       })
       .catch(() => undefined);
   }, []);
@@ -111,25 +112,19 @@ export function StockManager() {
     const plannedStock = planned.find(
       (item) => item.name === showPurchase.name,
     );
-    const response = plannedStock
-      ? await fetch("/api/workspace", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "createPurchase",
-            plannedStockId: plannedStock.id,
-            quantity,
-            expiresAt,
-            detail,
-          }),
-        }).catch(() => null)
-      : null;
-    if (response && !response.ok) return flash("No se pudo registrar la compra");
-    const serverItem = response?.ok ? await response.json() : null;
+    if (!plannedStock) return flash("No se pudo registrar la compra");
+    const result = await saveWorkspace<{ id: string }>({
+      action: "createPurchase",
+      plannedStockId: plannedStock.id,
+      quantity,
+      expiresAt,
+      detail,
+    });
+    if (!result.ok) return flash("No se pudo registrar la compra");
     setPurchases((current) => [
       ...current,
       {
-        id: serverItem?.id ?? crypto.randomUUID(),
+        id: result.data?.id ?? crypto.randomUUID(),
         name: showPurchase.name,
         detail,
         quantity,
@@ -138,24 +133,23 @@ export function StockManager() {
       },
     ]);
     setShowPurchase(null);
-    flash(`${showPurchase.name} añadido al inventario`);
+    flash(`${showPurchase.name} añadido al inventario${result.note}`);
   }
-  function consume(item: Purchase) {
-    if (!window.confirm(`¿Consumir 1 ${item.unit} de ${item.name}? Esta acción actualizará el inventario.`)) return;
-    const next = purchases.flatMap((candidate) =>
-      candidate.id !== item.id
-        ? [candidate]
-        : candidate.quantity > 1
-          ? [{ ...candidate, quantity: candidate.quantity - 1 }]
-          : [],
+  async function consume(item: Purchase) {
+    const quantity = Math.min(1, item.quantity);
+    if (!window.confirm(`¿Consumir ${quantity} ${item.unit} de ${item.name}? Esta acción actualizará el inventario.`)) return;
+    const result = await saveWorkspace({ action: "consume", itemId: item.id, quantity });
+    if (!result.ok) return flash("No se pudo registrar el consumo");
+    setPurchases((current) =>
+      current.flatMap((candidate) =>
+        candidate.id !== item.id
+          ? [candidate]
+          : candidate.quantity > quantity
+            ? [{ ...candidate, quantity: Math.round((candidate.quantity - quantity) * 1000) / 1000 }]
+            : [],
+      ),
     );
-    setPurchases(next);
-    fetch("/api/workspace", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "consume", itemId: item.id, quantity: 1 }),
-    }).catch(() => undefined);
-    flash(`${item.name} vuelve a stock pendiente`);
+    flash(`${item.name} vuelve a stock pendiente${result.note}`);
   }
   async function addPlanned(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -173,22 +167,18 @@ export function StockManager() {
       )
     )
       return flash("Ese alimento ya está en Stock a completar");
-    const response = await fetch("/api/workspace", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "createPlanned",
-        name,
-        quantity,
-        unit,
-        categoryName: category,
-      }),
-    }).catch(() => null);
-    const serverPlanned = response?.ok ? await response.json() : null;
+    const result = await saveWorkspace<{ id: string }>({
+      action: "createPlanned",
+      name,
+      quantity,
+      unit,
+      categoryName: category,
+    });
+    if (!result.ok) return flash("No se pudo añadir el alimento");
     setPlanned((current) => [
       ...current,
       {
-        id: serverPlanned?.id ?? crypto.randomUUID(),
+        id: result.data?.id ?? crypto.randomUUID(),
         name,
         category,
         plannedQuantity: quantity,
@@ -196,7 +186,7 @@ export function StockManager() {
       },
     ]);
     setShowAdd(false);
-    flash(`${name} añadido al stock a completar`);
+    flash(`${name} añadido al stock a completar${result.note}`);
   }
   async function removePlanned(item: Planned) {
     if (!window.confirm(`¿Eliminar ${item.name} del stock objetivo?`)) return;
@@ -204,15 +194,12 @@ export function StockManager() {
       flash("No puedes quitar una línea con inventario comprado");
       return;
     }
-    await fetch("/api/workspace", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "deletePlanned", id: item.id }),
-    }).catch(() => undefined);
+    const result = await saveWorkspace({ action: "deletePlanned", id: item.id });
+    if (!result.ok) return flash("No se pudo eliminar el objetivo");
     setPlanned((current) =>
       current.filter((candidate) => candidate.id !== item.id),
     );
-    flash(`${item.name} eliminado del stock planificado`);
+    flash(`${item.name} eliminado del stock planificado${result.note}`);
   }
   async function updatePlanned(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -223,11 +210,11 @@ export function StockManager() {
     const unit = String(form.get("unit") ?? "").trim();
     const category = String(form.get("category") ?? "");
     if (!name || !quantity || !unit) return;
-    const response = await fetch("/api/workspace", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "updatePlanned", id: showEdit.id, name, quantity, unit, categoryName: category }) }).catch(() => null);
-    if (response && !response.ok && response.status !== 503) return flash("No se pudo actualizar el objetivo");
+    const result = await saveWorkspace({ action: "updatePlanned", id: showEdit.id, name, quantity, unit, categoryName: category });
+    if (!result.ok) return flash("No se pudo actualizar el objetivo");
     setPlanned((current) => current.map((item) => item.id === showEdit.id ? { ...item, name, plannedQuantity: quantity, unit, category } : item));
     setPurchases((current) => current.map((item) => item.name === showEdit.name ? { ...item, name, unit } : item));
-    setShowEdit(null); flash(`${name} actualizado en Stock a completar`);
+    setShowEdit(null); flash(`${name} actualizado en Stock a completar${result.note}`);
   }
   async function updatePurchase(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -239,18 +226,18 @@ export function StockManager() {
     const plannedStockId = String(form.get("plannedStockId") ?? "");
     const target = planned.find((item) => item.id === plannedStockId);
     if (!quantity || !expiresAt || !target) return flash("Alimento, cantidad y caducidad son obligatorios");
-    const response = await fetch("/api/workspace", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "updatePurchase", itemId: showPurchaseEdit.id, plannedStockId, quantity, expiresAt, detail }) }).catch(() => null);
-    if (response && !response.ok && response.status !== 503) return flash("No se pudo actualizar el lote");
+    const result = await saveWorkspace({ action: "updatePurchase", itemId: showPurchaseEdit.id, plannedStockId, quantity, expiresAt, detail });
+    if (!result.ok) return flash("No se pudo actualizar el lote");
     setPurchases((current) => current.map((item) => item.id === showPurchaseEdit.id ? { ...item, name: target.name, category: target.category, unit: target.unit, quantity, expiresAt, detail } : item));
     setShowPurchaseEdit(null);
-    flash(`${target.name} actualizado`);
+    flash(`${target.name} actualizado${result.note}`);
   }
   async function deletePurchase(item: Purchase) {
     if (!window.confirm(`¿Eliminar el lote de ${item.name}? Se retirará del inventario y de cualquier pack asociado.`)) return;
-    const response = await fetch("/api/workspace", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "deletePurchase", itemId: item.id }) }).catch(() => null);
-    if (response && !response.ok && response.status !== 503) return flash("No se pudo eliminar el lote");
+    const result = await saveWorkspace({ action: "deletePurchase", itemId: item.id });
+    if (!result.ok) return flash("No se pudo eliminar el lote");
     setPurchases((current) => current.filter((candidate) => candidate.id !== item.id));
-    flash(`${item.name} eliminado del inventario`);
+    flash(`${item.name} eliminado del inventario${result.note}`);
   }
   async function splitPurchase(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -262,12 +249,9 @@ export function StockManager() {
     if (packCount < 2 || !quantityPerPack || Math.abs(packCount * quantityPerPack - showSplit.quantity) > 0.0001) {
       return flash(`La división debe usar exactamente ${showSplit.quantity} ${showSplit.unit}`);
     }
-    const response = await fetch("/api/workspace", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "splitPurchase", itemId: showSplit.id, packCount, quantityPerPack, detail }) }).catch(() => null);
-    if (!response?.ok) {
-      const result = response ? await response.json().catch(() => null) : null;
-      return flash(result?.error ?? "No se pudo dividir el lote");
-    }
-    const children = await response.json();
+    const result = await saveWorkspace<Purchase[]>({ action: "splitPurchase", itemId: showSplit.id, packCount, quantityPerPack, detail });
+    if (!result.data) return flash("No se pudo dividir el lote. Si está en un pack, quítalo antes");
+    const children = result.data;
     setPurchases((current) => [...current.filter((item) => item.id !== showSplit.id), ...children]);
     setShowSplit(null);
     flash(`${showSplit.name} dividido en ${packCount} sublotes`);

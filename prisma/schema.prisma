@@ -284,3 +284,11 @@ model VerificationToken {
 
   @@unique([identifier, token])
 }
+
+model LoginAttempt {
+  key     String   @id
+  count   Int      @default(1)
+  resetAt DateTime
+
+  @@index([resetAt])
+}

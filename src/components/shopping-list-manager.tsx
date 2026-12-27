@@ -12,7 +12,9 @@ import {
   ShoppingCart,
   X,
 } from "lucide-react";
-import { initialCatalog, isEquipmentItem, isEquipmentName, type CatalogItem } from "@/lib/catalog";
+import { initialCatalog, isEquipmentItem, isEquipmentPurchase, type CatalogItem } from "@/lib/catalog";
+import { addToShoppingLine } from "@/lib/shopping";
+import { saveWorkspace } from "@/lib/workspace-client";
 import { buildMacroShoppingProposal } from "@/lib/macro-shopping";
 
 type Planned = CatalogItem & { id: string };
@@ -54,7 +56,7 @@ export function ShoppingListManager() {
     if (saved) {
       const parsed = JSON.parse(saved);
       setPlanned((parsed.planned ?? []).filter((item: Planned) => !isEquipmentItem(item)));
-      setPurchases((parsed.purchases ?? []).filter((item: Purchase) => item.category !== "Equipamiento y energía" && !isEquipmentName(item.name)));
+      setPurchases((parsed.purchases ?? []).filter((item: Purchase) => !isEquipmentPurchase(item)));
     } else
       setPlanned(
         initialCatalog.filter((item) => !isEquipmentItem(item)).map((item, index) => ({
@@ -69,7 +71,7 @@ export function ShoppingListManager() {
       .then((data) => {
         if (!data) return;
         setPlanned((data.planned ?? []).filter((item: Planned) => !isEquipmentItem(item)));
-        setPurchases((data.purchases ?? []).filter((item: Purchase) => item.category !== "Equipamiento y energía" && !isEquipmentName(item.name)));
+        setPurchases((data.purchases ?? []).filter((item: Purchase) => !isEquipmentPurchase(item)));
         setShoppingList(data.shoppingList ?? []);
       })
       .catch(() => undefined);
@@ -142,30 +144,29 @@ export function ShoppingListManager() {
     setNotice(message);
     window.setTimeout(() => setNotice(""), 2600);
   }
+  async function saveShoppingLine(item: Planned, quantity: number) {
+    const result = await saveWorkspace<ShoppingLine>({ action: "addShoppingItem", plannedStockId: item.id, quantity });
+    if (!result.ok) return null;
+    const existing = shoppingList.find((line) => line.plannedStockId === item.id);
+    const line: ShoppingLine = result.data ?? {
+      id: existing?.id ?? crypto.randomUUID(),
+      plannedStockId: item.id,
+      name: item.name,
+      unit: item.unit,
+      ...addToShoppingLine(existing, quantity, pending(item)),
+    };
+    return { line, note: result.note };
+  }
   async function addToShoppingList(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!adding) return;
     const quantity = Number(new FormData(event.currentTarget).get("quantity"));
     if (!quantity || quantity <= 0 || quantity > pending(adding)) return;
-    const response = await fetch("/api/workspace", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "addShoppingItem", plannedStockId: adding.id, quantity }),
-    }).catch(() => null);
-    const serverLine = response?.ok ? await response.json() : null;
-    const existing = shoppingList.find((line) => line.plannedStockId === adding.id);
-    const line: ShoppingLine = serverLine ?? {
-      id: existing?.id ?? crypto.randomUUID(),
-      plannedStockId: adding.id,
-      name: adding.name,
-      desiredQuantity: Math.min(pending(adding), (existing?.desiredQuantity ?? 0) + quantity),
-      purchasedQuantity: existing?.purchasedQuantity ?? 0,
-      remainingQuantity: Math.min(pending(adding), (existing?.desiredQuantity ?? 0) + quantity) - (existing?.purchasedQuantity ?? 0),
-      unit: adding.unit,
-    };
-    setShoppingList((current) => [...current.filter((item) => item.plannedStockId !== adding.id), line]);
+    const saved = await saveShoppingLine(adding, quantity);
+    if (!saved) return flash(`No se pudo añadir ${adding.name} a la lista`);
+    setShoppingList((current) => [...current.filter((item) => item.plannedStockId !== adding.id), saved.line]);
     setAdding(null);
-    flash(`${adding.name} añadido a la lista de compra`);
+    flash(`${adding.name} añadido a la lista de compra${saved.note}`);
   }
   async function addMacroProposal() {
     if (!macroProposal.length || addingProposal) return;
@@ -176,48 +177,24 @@ export function ShoppingListManager() {
           (item) => item.id === suggestion.plannedStockId,
         );
         if (!plannedItem) return null;
-        const response = await fetch("/api/workspace", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "addShoppingItem",
-            plannedStockId: suggestion.plannedStockId,
-            quantity: suggestion.quantity,
-          }),
-        }).catch(() => null);
-        if (response?.ok) return (await response.json()) as ShoppingLine;
-        const existing = shoppingList.find(
-          (line) => line.plannedStockId === suggestion.plannedStockId,
-        );
-        const desiredQuantity = Math.min(
-          pending(plannedItem),
-          (existing?.desiredQuantity ?? 0) + suggestion.quantity,
-        );
-        return {
-          id: existing?.id ?? crypto.randomUUID(),
-          plannedStockId: plannedItem.id,
-          name: plannedItem.name,
-          desiredQuantity,
-          purchasedQuantity: existing?.purchasedQuantity ?? 0,
-          remainingQuantity:
-            desiredQuantity - (existing?.purchasedQuantity ?? 0),
-          unit: plannedItem.unit,
-        } satisfies ShoppingLine;
+        return saveShoppingLine(plannedItem, suggestion.quantity);
       }),
     );
-    const validLines = lines.filter((line): line is ShoppingLine => Boolean(line));
+    const validLines = lines.flatMap((saved) => (saved ? [saved.line] : []));
+    const note = lines.find((saved) => saved?.note)?.note ?? "";
     setShoppingList((current) => {
       const next = new Map(current.map((line) => [line.plannedStockId, line]));
       for (const line of validLines) next.set(line.plannedStockId, line);
       return Array.from(next.values());
     });
     setAddingProposal(false);
-    flash(`${validLines.length} recomendaciones añadidas a la lista`);
+    flash(`${validLines.length} de ${lines.length} recomendaciones añadidas a la lista${note}`);
   }
   async function removeFromShoppingList(line: ShoppingLine) {
-    await fetch("/api/workspace", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "removeShoppingItem", id: line.id }) }).catch(() => undefined);
+    const result = await saveWorkspace({ action: "removeShoppingItem", id: line.id });
+    if (!result.ok) return flash(`No se pudo retirar ${line.name}`);
     setShoppingList((current) => current.filter((item) => item.id !== line.id));
-    flash(`${line.name} retirado de la lista`);
+    flash(`${line.name} retirado de la lista${result.note}`);
   }
   function openShoppingPurchase(line: ShoppingLine) {
     const item = planned.find((candidate) => candidate.id === line.plannedStockId);
@@ -233,24 +210,19 @@ export function ShoppingListManager() {
     const expiresAt = String(form.get("expiresAt") ?? "");
     const detail = String(form.get("detail") ?? "").trim();
     if (!quantity || quantity <= 0 || !expiresAt) return;
-    const response = await fetch("/api/workspace", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "createPurchase",
-        plannedStockId: buying.id,
-        quantity,
-        expiresAt,
-        detail,
-        shoppingItemId,
-      }),
-    }).catch(() => null);
-    if (response && !response.ok) return flash("No se pudo registrar la compra");
-    const serverItem = response?.ok ? await response.json() : null;
+    const result = await saveWorkspace<{ id: string }>({
+      action: "createPurchase",
+      plannedStockId: buying.id,
+      quantity,
+      expiresAt,
+      detail,
+      shoppingItemId,
+    });
+    if (!result.ok) return flash("No se pudo registrar la compra");
     setPurchases((current) => [
       ...current,
       {
-        id: serverItem?.id ?? crypto.randomUUID(),
+        id: result.data?.id ?? crypto.randomUUID(),
         name: buying.name,
         detail,
         quantity,
@@ -265,7 +237,7 @@ export function ShoppingListManager() {
         return purchasedQuantity >= line.desiredQuantity ? [] : [{ ...line, purchasedQuantity, remainingQuantity: line.desiredQuantity - purchasedQuantity }];
       }));
     }
-    flash(`${buying.name} añadido al inventario`);
+    flash(`${buying.name} añadido al inventario${result.note}`);
     setBuying(null);
     setShoppingItemId(null);
   }

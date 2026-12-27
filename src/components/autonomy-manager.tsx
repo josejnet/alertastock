@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, CircleHelp, Settings2, ShieldCheck, Users } from "lucide-react";
-import { initialCatalog, isEquipmentItem, isEquipmentName, type CatalogItem } from "@/lib/catalog";
+import { initialCatalog, isEquipmentItem, isEquipmentPurchase, type CatalogItem } from "@/lib/catalog";
 import { dailyMacroTargets, defaultCalorieSettings, defaultMacroTargets, estimatedCalories, estimatedMacros, hasNutritionProfile, householdDailyCalories, type CalorieSettings, type HouseholdMember, type Macros } from "@/lib/nutrition";
 
 type Planned = CatalogItem & { id: string };
@@ -26,13 +26,13 @@ export function AutonomyManager() {
   useEffect(() => {
     const stock = JSON.parse(localStorage.getItem("reservaclara-stock-v1") ?? "{}");
     setPlanned((stock.planned?.length ? stock.planned : initialCatalog).filter((item: Planned) => !isEquipmentItem(item)));
-    setPurchases((stock.purchases ?? []).filter((item: Purchase) => item.category !== "Equipamiento y energía" && !isEquipmentName(item.name)));
+    setPurchases((stock.purchases ?? []).filter((item: Purchase) => !isEquipmentPurchase(item)));
     setMembers(JSON.parse(localStorage.getItem("reservaclara-household-v1") ?? "[]"));
     setSettings({ ...defaultCalorieSettings, ...JSON.parse(localStorage.getItem("reservaclara-calorie-settings-v1") ?? "{}") });
     fetch("/api/workspace").then(async (response) => response.ok ? response.json() : null).then((data) => {
       if (!data) return;
       setPlanned((data.planned ?? []).filter((item: Planned) => !isEquipmentItem(item)));
-      setPurchases((data.purchases ?? []).filter((item: Purchase) => item.category !== "Equipamiento y energía" && !isEquipmentName(item.name)));
+      setPurchases((data.purchases ?? []).filter((item: Purchase) => !isEquipmentPurchase(item)));
       setMembers(data.members ?? []);
       setSettings({ ...defaultCalorieSettings, ...(data.nutrition ?? {}) });
     }).catch(() => undefined);

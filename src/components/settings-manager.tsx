@@ -19,6 +19,7 @@ import {
   Upload,
 } from "lucide-react";
 import { initialCatalog, survivalPlan, type CatalogItem } from "@/lib/catalog";
+import { saveWorkspace } from "@/lib/workspace-client";
 import { nutritionUnitLabel } from "@/lib/nutrition";
 
 type MasterFood = CatalogItem & { id: string };
@@ -85,6 +86,7 @@ export function SettingsManager() {
           category: item.category,
         }));
         setPlanned(serverPlanned);
+        setPurchases(data.purchases ?? []);
         setFoods(serverPlanned);
         setCategories(
           data.categories.map((category: { name: string }) => category.name),
@@ -145,36 +147,27 @@ export function SettingsManager() {
       categories.some((category) => normalize(category) === normalize(name))
     )
       return;
-    await fetch("/api/workspace", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "createCategory", name }),
-    }).catch(() => undefined);
+    const result = await saveWorkspace({ action: "createCategory", name });
+    if (!result.ok) return flash(`No se pudo crear la categoría ${name}`);
     setCategories((current) => [...current, name]);
     setFoodCategory(name);
     setNewCategory("");
-    flash(`Categoría ${name} creada`);
+    flash(`Categoría ${name} creada${result.note}`);
   }
 
   async function addToPlan(food: MasterFood) {
     if (plannedNames.has(normalize(food.name)))
       return flash("Ese alimento ya está en Stock a completar");
-    const category = await fetch("/api/workspace", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "createPlanned",
-        name: food.name,
-        quantity: food.plannedQuantity,
-        unit: food.unit,
-        categoryName: food.category,
-      }),
-    })
-      .then((response) => (response.ok ? response.json() : null))
-      .catch(() => null);
-    if (category?.id) food = { ...food, id: category.id };
-    saveStock([...planned, food], purchases);
-    flash(`${food.name} añadido a Stock a completar`);
+    const result = await saveWorkspace<{ id: string }>({
+      action: "createPlanned",
+      name: food.name,
+      quantity: food.plannedQuantity,
+      unit: food.unit,
+      categoryName: food.category,
+    });
+    if (!result.ok) return flash(`No se pudo añadir ${food.name}`);
+    saveStock([...planned, { ...food, id: result.data?.id ?? food.id }], purchases);
+    flash(`${food.name} añadido a Stock a completar${result.note}`);
   }
 
   function removeFood(food: MasterFood) {
@@ -192,16 +185,10 @@ export function SettingsManager() {
     );
     if (!confirmed) return;
     setApplyingTemplate(true);
-    const data = await fetch("/api/workspace", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "applySurvivalTemplate" }),
-    })
-      .then((response) => (response.ok ? response.json() : null))
-      .catch(() => null);
+    const { data } = await saveWorkspace<{ planned: MasterFood[] }>({ action: "applySurvivalTemplate" });
     setApplyingTemplate(false);
     if (!data?.planned) return flash("No se pudo aplicar la plantilla");
-    const nextPlanned = data.planned as MasterFood[];
+    const nextPlanned = data.planned;
     const templateNames = new Set(nextPlanned.map((item) => normalize(item.name)));
     setFoods((current) => [
       ...nextPlanned,
@@ -250,7 +237,8 @@ export function SettingsManager() {
   }
 
   async function importCsv(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+    const input = event.target;
+    const file = input.files?.[0];
     if (!file) return;
     const rows = (await file.text())
       .replace(/^\ufeff/, "")
@@ -311,11 +299,29 @@ export function SettingsManager() {
         added += 1;
       }
     });
-    saveStock(nextPlanned, nextPurchases);
-    if (importedPurchases.length) fetch("/api/workspace", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "importPurchases", planned: nextPlanned, purchases: importedPurchases }) }).catch(() => undefined);
+    input.value = "";
+    const newPlanned = nextPlanned.slice(planned.length);
+    let note = "";
+    if (importedPurchases.length || newPlanned.length) {
+      const result = await saveWorkspace<{ imported: number }>({
+        action: "importPurchases",
+        planned: newPlanned,
+        purchases: importedPurchases,
+      });
+      if (!result.ok) return flash("No se pudo importar el CSV. No se ha cambiado nada");
+      note = result.note;
+      // Se recargan las filas guardadas para trabajar con sus identificadores reales.
+      const fresh = result.data
+        ? await fetch("/api/workspace").then((response) => (response.ok ? response.json() : null)).catch(() => null)
+        : null;
+      saveStock(fresh?.planned ?? nextPlanned, fresh?.purchases ?? nextPurchases);
+      if (result.data && result.data.imported < added) {
+        rejected.push(`El servidor omitió ${added - result.data.imported} líneas con datos no válidos`);
+        added = result.data.imported;
+      }
+    }
     setImportResult({ added, rejected });
-    if (!rejected.length) flash(`${added} líneas importadas correctamente`);
-    event.target.value = "";
+    if (!rejected.length) flash(`${added} líneas importadas correctamente${note}`);
   }
 
   return (

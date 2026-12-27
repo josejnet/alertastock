@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Check, ClipboardPenLine, X } from "lucide-react";
+import { saveWorkspace } from "@/lib/workspace-client";
 
 type Purchase = {
   id: string;
@@ -45,15 +46,11 @@ export function DataReviewManager() {
 
   async function updateDetail(item: Purchase, detail: string) {
     setSavingId(item.id);
-    const response = await fetch("/api/workspace", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "updatePurchase", itemId: item.id, detail, quantity: item.quantity, expiresAt: item.expiresAt }),
-    }).catch(() => null);
-    if (response && !response.ok && response.status !== 503) {
+    const result = await saveWorkspace({ action: "updatePurchase", itemId: item.id, detail, quantity: item.quantity, expiresAt: item.expiresAt });
+    if (!result.ok) {
       setSavingId(null);
       setError("No se pudo guardar el detalle.");
-      return false;
+      return null;
     }
     const updated = purchases.map((candidate) =>
       candidate.id === item.id ? { ...candidate, detail } : candidate,
@@ -63,7 +60,7 @@ export function DataReviewManager() {
     localStorage.setItem(stockKey, JSON.stringify({ ...local, purchases: updated }));
     setSavingId(null);
     setError("");
-    return true;
+    return result;
   }
 
   async function saveDetail(event: FormEvent<HTMLFormElement>) {
@@ -74,15 +71,17 @@ export function DataReviewManager() {
       setError("Escribe una variedad, formato o tipo de envase.");
       return;
     }
-    if (!(await updateDetail(selected, detail))) return;
+    const saved = await updateDetail(selected, detail);
+    if (!saved) return;
     setSelected(null);
-    flash(`${selected.name} actualizado`);
+    flash(`${selected.name} actualizado${saved.note}`);
   }
 
   async function markWithoutDetail(item: Purchase) {
-    if (!(await updateDetail(item, noDetailLabel))) return;
+    const saved = await updateDetail(item, noDetailLabel);
+    if (!saved) return;
     if (selected?.id === item.id) setSelected(null);
-    flash(`${item.name} marcado sin detalle`);
+    flash(`${item.name} marcado sin detalle${saved.note}`);
   }
 
   return (

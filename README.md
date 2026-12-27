@@ -56,9 +56,9 @@ En **Mi hogar** se registran los habitantes y su edad. En **Configuración** se 
 
 La estimación nutricional utiliza valores medios del catálogo y un reparto inicial de referencia:
 
-- 20% de energía procedente de proteínas.
-- 50% de energía procedente de hidratos.
-- 30% de energía procedente de grasas.
+- 12% de energía procedente de proteínas.
+- 68% de energía procedente de hidratos.
+- 20% de energía procedente de grasas.
 
 Son valores de planificación, no una recomendación médica. Para mayor precisión hay que contrastar las etiquetas de los productos concretos.
 
@@ -71,11 +71,12 @@ Son valores de planificación, no una recomendación médica. Para mayor precisi
 - Route Handlers para autenticación, workspace y administración.
 - `@react-pdf/renderer` para informes PDF.
 - Resend y Vercel Cron preparados para una fase posterior de alertas por email.
-- Tests de arquitectura con Node Test Runner.
+- Validación de entrada con Zod.
+- Tests con Node Test Runner; los de la API usan PostgreSQL embebido (PGlite).
 
 ## Requisitos
 
-- Node.js 20 o superior.
+- Node.js 20.9 o superior (22.18 o superior para ejecutar los tests).
 - npm.
 - PostgreSQL 14 o superior para persistencia completa.
 - Git.
@@ -127,7 +128,7 @@ npx prisma migrate deploy
 npx prisma db seed
 ```
 
-El seed crea los usuarios definidos por `ADMIN_PASSWORD` y `JOSE_PASSWORD`, el catálogo base, las categorías y el stock objetivo. No contiene contraseñas por defecto.
+El seed crea los usuarios definidos por `ADMIN_PASSWORD` y `JOSE_PASSWORD`, el catálogo base, las categorías y el stock objetivo. No contiene contraseñas por defecto. Se puede repetir sin sobrescribir los objetivos que ya existan.
 
 Si estás desarrollando una modificación del esquema:
 
@@ -149,7 +150,7 @@ Otros comandos:
 npm run build   # compilación de producción
 npm start       # servir la compilación
 npm run lint    # comprobar calidad del código
-npm test        # ejecutar tests de arquitectura
+npm test        # ejecutar tests (no necesita base de datos propia)
 ```
 
 ## Despliegue en Vercel
@@ -158,7 +159,7 @@ npm test        # ejecutar tests de arquitectura
 2. Añade una base PostgreSQL desde Neon, Supabase u otro proveedor.
 3. Configura en Vercel `DATABASE_URL`, `AUTH_SECRET`, `ADMIN_PASSWORD`, `JOSE_PASSWORD`, `ADMIN_USER` y `JOSE_USER`.
 4. Despliega el proyecto.
-5. Ejecuta las migraciones contra la base de producción:
+5. Ejecuta las migraciones contra la base de producción, también al actualizar a una versión que añada alguna. El seed solo hace falta la primera vez:
 
 ```bash
 npx prisma migrate deploy
@@ -174,6 +175,8 @@ El endpoint `/api/cron/expiry-alerts` está separado de la API principal y prepa
 ## Seguridad y datos
 
 - Los datos del workspace se filtran por usuario en las consultas Prisma.
+- El límite de intentos de acceso se guarda en PostgreSQL y se comparte entre instancias.
+- El panel de administración comprueba en cada petición que la cuenta siga activa.
 - Las contraseñas se almacenan mediante hash `bcrypt` cuando se usa PostgreSQL.
 - El repositorio público no contiene secretos ni credenciales reales.
 - Las compras exigen fecha de caducidad.

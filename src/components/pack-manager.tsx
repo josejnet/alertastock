@@ -17,7 +17,8 @@ import {
   X,
 } from "lucide-react";
 import { Document, Page, PDFDownloadLink, StyleSheet, Text, View } from "@react-pdf/renderer";
-import { initialCatalog, isEquipmentItem, isEquipmentName, type CatalogItem } from "@/lib/catalog";
+import { initialCatalog, isEquipmentItem, isEquipmentPurchase, type CatalogItem } from "@/lib/catalog";
+import { saveWorkspace } from "@/lib/workspace-client";
 import { buildPackSuggestion } from "@/lib/pack-suggestions";
 
 type Planned = CatalogItem & { id: string };
@@ -74,14 +75,14 @@ export function PackManager() {
       id: `${item.name}-${index}`,
     }));
     setPlanned((stock.planned?.length ? stock.planned : defaultPlanned).filter((item: Planned) => !isEquipmentItem(item)));
-    setPurchases((stock.purchases ?? []).filter((item: Purchase) => item.category !== "Equipamiento y energía" && !isEquipmentName(item.name)));
+    setPurchases((stock.purchases ?? []).filter((item: Purchase) => !isEquipmentPurchase(item)));
     setPacks(JSON.parse(localStorage.getItem(packsKey) ?? "[]"));
     fetch("/api/workspace")
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
         if (!data) return;
         setPlanned((data.planned ?? []).filter((item: Planned) => !isEquipmentItem(item)));
-        setPurchases((data.purchases ?? []).filter((item: Purchase) => item.category !== "Equipamiento y energía" && !isEquipmentName(item.name)));
+        setPurchases((data.purchases ?? []).filter((item: Purchase) => !isEquipmentPurchase(item)));
         setPacks(data.packs);
       })
       .catch(() => undefined);
@@ -190,22 +191,18 @@ export function PackManager() {
         expiresAt: purchase.expiresAt,
       };
     });
-    const response = await fetch("/api/workspace", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: editSource ? "updatePack" : "createPack",
-        ...(editSource ? { id: editSource.id } : {}),
-        name,
-        code,
-        location,
-        expiresAt,
-        items,
-      }),
+    const result = await saveWorkspace<Pack>({
+      action: editSource ? "updatePack" : "createPack",
+      ...(editSource ? { id: editSource.id } : {}),
+      name,
+      code,
+      location,
+      expiresAt,
+      items,
     });
-    const saved = response.ok ? await response.json() : null;
-    const nextPack = saved ?? {
-      id: crypto.randomUUID(),
+    if (!result.ok) return flash(`No se pudo guardar el pack ${name}. Revisa las cantidades disponibles`);
+    const nextPack: Pack = result.data ?? {
+      id: editSource?.id ?? crypto.randomUUID(),
       name,
       code,
       location,
@@ -221,33 +218,26 @@ export function PackManager() {
     setShowCreate(false);
     setDuplicateSource(null);
     setEditSource(null);
-    flash(editSource ? `Pack ${name} actualizado` : `Pack ${name} creado sin modificar el stock`);
+    flash(`${editSource ? `Pack ${name} actualizado` : `Pack ${name} creado sin modificar el stock`}${result.note}`);
   }
   async function deletePack(pack: Pack) {
-    await fetch("/api/workspace", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "deletePack", id: pack.id }),
-    }).catch(() => undefined);
+    const result = await saveWorkspace({ action: "deletePack", id: pack.id });
+    if (!result.ok) return flash(`No se pudo eliminar el pack ${pack.name}`);
     const next = packs.filter((candidate) => candidate.id !== pack.id);
     setPacks(next);
     localStorage.setItem(packsKey, JSON.stringify(next));
-    flash(`Pack ${pack.name} eliminado`);
+    flash(`Pack ${pack.name} eliminado${result.note}`);
   }
   async function removePackItem(pack: Pack, item: PackLine) {
     if (!window.confirm(`¿Quitar ${item.name} del pack ${pack.name}? El stock no cambiará.`)) return;
-    const response = await fetch("/api/workspace", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "removePackItem", packId: pack.id, itemId: item.purchaseId }),
-    });
-    if (!response.ok) { flash("No se pudo quitar el artículo del pack"); return; }
+    const result = await saveWorkspace({ action: "removePackItem", packId: pack.id, itemId: item.purchaseId });
+    if (!result.ok) { flash("No se pudo quitar el artículo del pack"); return; }
     const next = packs.map((candidate) => candidate.id === pack.id
       ? { ...candidate, items: candidate.items.filter((line) => line.purchaseId !== item.purchaseId) }
       : candidate);
     setPacks(next);
     localStorage.setItem(packsKey, JSON.stringify(next));
-    flash(`${item.name} vuelve a quedar sin ubicación en ese pack`);
+    flash(`${item.name} vuelve a quedar sin ubicación en ese pack${result.note}`);
   }
   function startEdit(pack: Pack) {
     setSelected(pack.items.reduce<Record<string, number>>((result, item) => {

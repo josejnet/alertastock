@@ -57,6 +57,11 @@ export function isEquipmentItem(item: { category?: string }) {
   return item.category === equipmentCategory;
 }
 
+// Cubre también el equipamiento añadido por el usuario, que no está en el catálogo.
+export function isEquipmentPurchase(item: { name: string; category?: string | null }) {
+  return item.category === equipmentCategory || isEquipmentName(item.name);
+}
+
 export function isEquipmentName(name: string) {
   return equipmentCatalog.some((item) => item.name === name);
 }
